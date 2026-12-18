@@ -59,6 +59,9 @@ const PLUGIN_ID: string = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
 ).name
 
+/** Repository root, used to keep emitted CSS-module ids free of checkout paths. */
+const REPO_ROOT = dirname(fileURLToPath(import.meta.url))
+
 const config: UserConfig = {
   name: `${PLUGIN_ID}/client`,
   entry: { client: 'lib/client/index.js' },
@@ -92,19 +95,21 @@ const config: UserConfig = {
     resolveId(source: string, importer: string | undefined) {
       if (!source.endsWith('.module.css')) return null
       const abs = importer !== undefined ? sourceAssetPath(source, importer) : source
-      return CSS_VIRTUAL_PREFIX + abs + CSS_VIRTUAL_SUFFIX
+      // Repo-relative virtual id: the module id is emitted in region comments
+      // and the sourcemap. An absolute id makes committed lib/client.js differ
+      // on every machine and leaks the maintainer's checkout path.
+      const relativeId = relative(REPO_ROOT, abs).split(sep).join('/')
+      return CSS_VIRTUAL_PREFIX + relativeId + CSS_VIRTUAL_SUFFIX
     },
     async load(virtualId: string) {
       if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
-      const fileId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+      const relativeId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+      const fileId = resolvePath(REPO_ROOT, relativeId)
       this.addWatchFile(fileId)
       const source = readFileSync(fileId)
-      // Repo-relative filename: the css-module class hash must not embed the
-      // maintainer's absolute checkout path, or committed lib/client.js
-      // diffs on every machine (review P3-6).
-      const repoRoot = dirname(fileURLToPath(import.meta.url))
+      // The css-module class hash also uses the repo-relative filename.
       const { code, exports: cssExports } = transform({
-        filename: relative(repoRoot, fileId).split(sep).join('/'),
+        filename: relativeId,
         code: source,
         cssModules: { pattern: '[hash]_[local]' },
         minify: true,

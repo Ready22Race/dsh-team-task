@@ -1,6 +1,6 @@
 # DSH × other agent runtimes: capabilities, plugins, and team-task feasibility
 
-**Date:** 2026-12-18 (Asia/Shanghai) · **Researched against:** DSH 0.2.2-rc.5 · **Re-checked against:** DSH 0.3.0-rc.4 (`/tmp/dsh-0.3-rc4`) · **Plugin under study:** `/Users/river/Documents/self/dsh-team-task` (now migrated to the 0.3.0-rc.4 APIs).
+**Date:** 2026-12-18 (Asia/Shanghai) · **Researched against:** DSH 0.2.2-rc.5 · **Re-checked against:** DSH 0.3.0-rc.4 · **Plugin under study:** the team-task repository (now migrated to the 0.3.0-rc.4 APIs).
 
 **Evidence tags:** `[V]` verified against the installed 0.2.2-rc.5 sources/docs or local files; the core mechanism findings were re-checked against 0.3.0-rc.4 (see the note below and the 0.3 review); `[W]` verified from fetched public READMEs/design notes/npm metadata, not installed here; `[I]` inference or unverified claim. Section 5 is `[W]` unless noted.
 
