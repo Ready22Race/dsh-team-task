@@ -30,7 +30,7 @@ Full rationale, axioms, state machine, and the event-log-native board design:
 
 ## Quick start
 
-Prerequisites: **Node `>=24.9`** (DSH 0.2 dropped Node 22) and **DSH `>=0.2.2-rc.5`**. The package declares `engines.dsh`, so the plugin manager refuses incompatible runtimes before activation.
+Prerequisites: **Node `^24.22.3 || >=26.13.1`** and **DSH `>=0.3.0-rc.4`**. The package declares `engines.dsh` and `engines.node`, so the plugin manager refuses incompatible runtimes before activation.
 
 **1. Install dsh** (skip if you have it):
 
@@ -146,7 +146,7 @@ store, so they always agree and there is only one timer.
 
 ## Using it alongside DSH Agent Teams
 
-DSH 0.2's built-in Agent Teams is a separate short-lived coordination
+DSH 0.2+ includes a built-in Agent Teams: a separate short-lived coordination
 surface (Team mode, `team_task_*` tools, per-Session selection). team-task
 targets a different niche: a reviewed DAG, durable members, fence-guarded
 event log, resident reconciliation, and crash recovery. Both can be
@@ -158,8 +158,10 @@ Avoid asking a single turn to run both protocols at once.
 Can DSH wake an agent in another runtime (Claude Code, Codex, an ACP agent,
 another DSH process)? Yes for one-shot delegation through the official
 external subagent providers; none of them is a durable, continuable member
-yet. The full mechanism inventory, third-party plugin survey, and team-task
-integration options (including the no-change stopgap) are in
+yet. The finding was re-checked against DSH 0.3.0-rc.4: the ACP, Claude Code,
+Codex, and DSH SDK providers still execute once per activation and accept no
+follow-up or resume. The full mechanism inventory, third-party plugin survey,
+and team-task integration options (including the no-change stopgap) are in
 [docs/research-other-runtimes.md](docs/research-other-runtimes.md).
 
 ## Configuration
@@ -175,13 +177,29 @@ integration options (including the no-change stopgap) are in
     promptSectionOrder: 118    # resident trigger position in the system prompt
 ```
 
-## Upgrading from 0.1
+## Upgrading
 
-- Requires DSH `>=0.2.2-rc.5` and Node `>=24.9`; the plugin manager checks
-  `engines.dsh` before activation.
+From 0.2 to 0.3:
+
+- Requires DSH `>=0.3.0-rc.4` and Node `^24.22.3 || >=26.13.1` (DSH 0.3
+  raised both floors).
+- The browser half is rebuilt for React 19 and imports client contracts from
+  the recommended `/client` entries; no plugin API change is needed in
+  saved data.
+- Local subagent providers now declare `continuable: true` instead of
+  `prepareContinuable()`. The member provider check follows that contract.
+- DSH 0.3 removed step-time `tools.register(..., { when })` conditions and
+  `PresentationInjected`; this plugin uses neither. `tools.restrict()` and the
+  managed activation APIs it relies on remain.
+- `@deepseek-ai/dsh-session` is a library again; only the Store plugin
+  provides `ctx.sessions`. Team-task never mounts the session row and its
+  session type import is unchanged.
+
+From 0.1 to 0.2:
+
 - Model-facing tools are now `teamwork_*` (the old `team_task_*` prefix is
-  owned by DSH's built-in Agent Teams in 0.2). Saved prompts, skills, and
-  custom playbooks must use the new names.
+  owned by DSH's built-in Agent Teams). Saved prompts, skills, and custom
+  playbooks must use the new names.
 - Members are created through the managed subagent activation API. They join
   the lead's current Agent Preset, so a custom preset used by the lead also
   defines the tools available to its members; role personas are delivered in
@@ -222,16 +240,20 @@ gh release create vX.Y.Z --title "dsh-team-task X.Y.Z" --generate-notes
 
 - **0.1** — host plugin end-to-end: tools, event log, fences, scheduler +
   reconciler, runtime settlement, review/rework, playbooks, board data routes.
-- **0.2 (this release)** — DSH 0.2.2 support: managed subagent activations,
+- **0.2** — DSH 0.2.2 support: managed subagent activations,
   per-agent member tool restrictions, native host slots, one shared board
   store, host-side projection cache, localized board/card, plugin display
   metadata, and the collision-free `teamwork_*` tool prefix. The board and
   card are now delivered as real host UI slots.
+- **0.3 (this release)** — DSH 0.3.0-rc.4 support: React 19 client runtime,
+  `/client` type imports, `continuable: true` provider check, DSH 0.3 tool and
+  session composition changes verified, Node 24.22.3 engine floor. The board
+  and event-log data format are unchanged.
 - **Next** — kanban lanes / DAG overlay / replay slider (design.md §6);
   one-shot external-runtime members (research doc Option A); consumption-acked
   delivery and parentless member wake (tracked in design.md §7).
 
-Known limits (0.2): member wake-ups still require the live lead Agent because
+Known limits (0.3): member wake-ups still require the live lead Agent because
 `ctx.subagents.sendMessage` takes the live tree root as sender — the
 reconciler resumes work when the lead returns; `message_delivered` marks
 inbox acceptance, not turn consumption; external runtimes (Claude Code, Codex,
@@ -257,6 +279,11 @@ DAG**，durable member 执行节点，常驻 reconciler 保证崩溃/重启后�
    走快速档。
 6. **渐进式 playbook** —— 常驻 prompt 只有 ~8 行触发器，完整协议按角色
    （lead / member / recovery）用 `teamwork_playbook` 按需加载。
+
+0.3 适配说明：客户端运行时升级到 React 19，类型从各 client 包的 `/client`
+入口引入；本地 subagent provider 改用 `continuable: true` 判断；DSH 0.3 的
+tool registry 根、session store/data 拆分、`when` 条件移除等变更均已核对，
+本插件不依赖被移除的 API。数据格式与看板协议不变。
 
 0.2 适配说明：DSH 0.2 自带 Agent Teams，其工具名为 `team_task_*`；本插件
 改用 `teamwork_*` 前缀以避免注册冲突，插件名与 `/team-task` 命令保持不变。

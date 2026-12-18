@@ -213,7 +213,7 @@ Surfaces (0.2 shipped subset first):
 
 ## 7. What the runtime seams give us / still need upstream
 
-Used today (DSH 0.2.2): `ctx.tools` (+ `tools.restrict`),
+Used today (DSH 0.3.0): `ctx.tools` (+ `tools.restrict`),
 `ctx.subagents.startActivation/sendMessage/interrupt`, `ctx.agents`
 (+ `agent/status` idle edges), `steer`, `ctx.systemPrompt.section`,
 `ctx.inject` for optional `webServer`/`workspaceRegistry`, host slots
@@ -240,6 +240,9 @@ Known seam limits (tracked for upstream issues):
   members, per-agent tool restriction, host-slot board/card, shared client
   store, cross-task board with switcher, inspector copy/session jumps, host
   projection cache, locale + display metadata, `teamwork_*` prefix.
+- **M2.5 (v0.3)** — DSH 0.3.0-rc.4 migration: React 19 client runtime,
+  `/client` type specifiers, `continuable: true` provider check, Node
+  24.22.3 engine floor. No data or protocol change.
 - **M3** — kanban lanes / DAG overlay / replay slider; one-shot external
   members; consumption-ack + parentless wake; per-run cost accounting.
 
@@ -256,3 +259,14 @@ What changed, and why:
 | Tool results | content block carried `isError` | `ToolResultMessage.isError` | Card folds the message-level flag |
 | Client plugins | body portal + `conversationEvents` | slots + `uiConversation` | Board moved into `shell.overlay`; card into `conversation.chat.node`; one shared store replaces two polling loops |
 | Web routes | service lookup + `internal/service` | `ctx.inject([webServer, workspaceRegistry])` | Optional route activation with typed services and a stat-keyed projection cache |
+
+### DSH 0.3 additions
+
+| DSH surface | DSH 0.3 change | Team-task response |
+|---|---|---|
+| Client runtime | React 19; `ui-slots` / `ui-primitives` / `ui-dockkit` become `immediately` dynamic Client packages | Rebuilt with React 19 and `@types/react` 19.3; client type imports and the locale augmentation moved to `/client`; the bundle still requires only the React platform modules |
+| Subagent providers | `prepareContinuable()` replaced by `continuable: true` | Member spawn checks `provider.continuable` instead of method presence |
+| Tool registry | `register(..., { when })` / `ResolvedToolSet` removed; `restrict({ deny })` accepts unoffered names | Team-task never used step conditions; per-member `restrict` and `ctx.tools.register(tool)` remain valid |
+| Session composition | `@deepseek-ai/dsh-session` is a library; the Store plugin provides `ctx.sessions`; Session data moved to `dsh-session-data` | Team-task mounts no session row; its `SessionId` type import is unchanged |
+| Chat node presentation | `PresentationInjected` removed; renderers get `usePresentation` from the slot | The card already receives its props through the slot and never used `PresentationInjected` |
+| Runtime floor | Node `^24.22.3 || >=26.13.1`; `engines.dsh` covers 0.3.0-rc.4 | `engines.node` and `engines.dsh` updated; verified booting the Web profile on 0.3.0-rc.4 |

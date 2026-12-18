@@ -8,7 +8,7 @@
  */
 
 import { useSyncExternalStore } from 'react'
-import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { progressOf, resolveTask } from './board-model.ts'
 import type { TeamTaskCardData } from './card-definition.ts'
 import { TeamMark } from './TeamMark.tsx'

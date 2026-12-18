@@ -1,20 +1,21 @@
 # DSH × other agent runtimes: capabilities, plugins, and team-task feasibility
 
-**Date:** 2026-12-18 (Asia/Shanghai) · **Installed DSH:** 0.2.2-rc.5 at `$DSH = /Users/river/.hermes/node/lib/node_modules/@deepseek-ai/dsh` · **Plugin under study:** `/Users/river/Documents/self/dsh-team-task` (working tree was being migrated to the 0.2.2 subagent API while this note was written).
+**Date:** 2026-12-18 (Asia/Shanghai) · **Researched against:** DSH 0.2.2-rc.5 · **Re-checked against:** DSH 0.3.0-rc.4 (`/tmp/dsh-0.3-rc4`) · **Plugin under study:** `/Users/river/Documents/self/dsh-team-task` (now migrated to the 0.3.0-rc.4 APIs).
 
-**Evidence tags:** `[V]` verified against the installed 0.2.2-rc.5 sources/docs or local files; `[W]` verified from fetched public READMEs/design notes/npm metadata, not installed here; `[I]` inference or unverified claim. Section 5 is `[W]` unless noted.
+**Evidence tags:** `[V]` verified against the installed 0.2.2-rc.5 sources/docs or local files; the core mechanism findings were re-checked against 0.3.0-rc.4 (see the note below and the 0.3 review); `[W]` verified from fetched public READMEs/design notes/npm metadata, not installed here; `[I]` inference or unverified claim. Section 5 is `[W]` unless noted.
 
 ## 中文摘要
 
-1. **能唤醒，但“唤醒一个外部 Agent 做一件事”和“把外部 Agent 变成 durable 团队成员”是两回事。** DSH 0.2.2 通过 `ctx.subagents` 的 external providers 可以把一次性任务交给 Claude Code、Codex、任意 ACP agent，或一个嵌套的 DSH SDK runtime；它们都会**每次新建子进程、执行一轮、返回最终文本**，然后结束。
+1. **能唤醒，但“唤醒一个外部 Agent 做一件事”和“把外部 Agent 变成 durable 团队成员”是两回事。** DSH 0.2.2（0.3.0-rc.4 复核结论相同）通过 `ctx.subagents` 的 external providers 可以把一次性任务交给 Claude Code、Codex、任意 ACP agent，或一个嵌套的 DSH SDK runtime；它们都会**每次新建子进程、执行一轮、返回最终文本**，然后结束。
 2. **外部 provider 明确不支持后续消息、续聊、cold resume。** 官方文档原话是 “External executions reject follow-ups”；external child 在父会话中没有本地 Session，也不能被打开或继续。ACP 包的 Dev Note 直接把 “Continuable ACP children” 列为未来工作 `[V][W]`。
 3. **官方集成共有四个 provider 包：** `@deepseek-ai/dsh-subagent-acp`（provider `acp`）、`dsh-subagent-claude-code`（`claude-code`）、`dsh-subagent-codex`（`codex`）、`dsh-subagent-dsh-sdk`（`dsh-sdk`）。其中 Claude Code 与 Codex 是官方 on-demand bundle，自带工具 `subagent_claude_code` / `subagent_codex`；ACP 与 DSH SDK 是普通 provider 包，需要手工在 profile patch 中挂载 `[V][W]`。
 4. **反向能力也存在：** DSH 可以作为 ACP server（profile `acp`）或 SDK JSON-RPC server（profile `sdk`）被外部 orchestrator、编辑器、OpenClaw、脚本创建/恢复 Session、发 prompt、用审批和事件流控制。这是“其他 runtime 唤醒 DSH”，不是“DSH 唤醒其他 runtime” `[V][W]`。
 5. **第三方插件主要分三类：** (a) ACP agent 当 LLM 路由，在普通对话里直接与 Claude Code/Codex 等对话（Fleey `deepseek-harness-acp`、`dsh-acp-agents`）；(b) 多轮外部 agent / 子代理（`dsh-plugin-external-agents` 的 `threadId`、`dsh-acp-agents` 的 `acp_delegate`）；(c) 唤醒/自动化（`dsh-automation`、`dsh-webhook`、`dsh-sentinel`，以及核心 `schedule`、experimental `webhook`）。它们解决的分别是“用别人的模型/订阅/工具”“多轮外部会话”“事件/定时唤醒”，而不是“外部 agent 成为持久团队成员” `[W]`。
 6. **team-task 当前只支持本地可续接 subagent。** `spawnMember` 还要求 provider 有 `prepareContinuable`（`src/members.ts` 的 `spawnMember`）；成员生命周期依赖本地 Session、`sendMessage`、`ctx.agents` 和 `agent/status` idle edge（`src/members.ts` 的 `deliverToMember` / `memberActivity`，`src/scheduler.ts` 的 `onStatus`）。外部 provider 这些都没有。
 7. **要支持外部成员必须改成员模型而不是改一个配置项：** 增加 member kind 与 per-member provider；每个节点/续派都新建 activation；按 `activation.result` 结算；团队消息不再可用；注入完整的 role/playbook 文本；处理“重启后运行中任务丢失、重试可能重复产生副作用”；权限/认证静态落在 provider 配置上。
-8. **推荐分阶段：** 立即使用 **Option 0**（不改 team-task：节点派给 lead，由 lead 调用官方外部 subagent 工具）；随后做 **Option A**（“一次性外部成员”）；**Option B**（把 ACP agent 当作本地成员的 LLM 路由）改动小但破坏 team-task 工具协议，不建议作为核心方案；**Option C**（team-task 自己或第三方维护多轮外部成员）成本/风险高，只有在确实需要多轮外部 worker 时再做。
-9. **关键安全点：** 官方外部 provider 不经过 DSH 审批桥，也不支持 DSH 的 persona/toolFilter/preset 约束；权限是部署静态模式（ACP `allow|reject`；Codex/Claude 各几种 mode），子 agent 用自己的工具和沙箱。team-task 不能假定外部成员遵守 DSH 的工具白名单或工作区策略 `[V][W]`。
+8. **0.3.0-rc.4 复核：** `SubagentProvider` 仍以 `continuable?: true` 区分本地可续接 provider 与外部一次性 provider；ACP / Claude Code / Codex / DSH SDK 的 0.3 README 仍明确写明“每次 activation 执行一次、不接受后续输入或续聊”，官方 bundle 列表仍提供 Claude Code 与 Codex。本文关于“一次性、非 durable 成员”的结论不变，变化的是 team-task 侧的 provider 判断改为 `provider.continuable`。
+9. **推荐分阶段：** 立即使用 **Option 0**（不改 team-task：节点派给 lead，由 lead 调用官方外部 subagent 工具）；随后做 **Option A**（“一次性外部成员”）；**Option B**（把 ACP agent 当作本地成员的 LLM 路由）改动小但破坏 team-task 工具协议，不建议作为核心方案；**Option C**（team-task 自己或第三方维护多轮外部成员）成本/风险高，只有在确实需要多轮外部 worker 时再做。
+10. **关键安全点：** 官方外部 provider 不经过 DSH 审批桥，也不支持 DSH 的 persona/toolFilter/preset 约束；权限是部署静态模式（ACP `allow|reject`；Codex/Claude 各几种 mode），子 agent 用自己的工具和沙箱。team-task 不能假定外部成员遵守 DSH 的工具白名单或工作区策略 `[V][W]`。
 
 ## 1. Executive summary
 

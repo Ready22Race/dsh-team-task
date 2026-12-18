@@ -6,7 +6,7 @@
  * renders, so both surfaces agree and there is only one poller.
  * @module team-task/client/card
  */
-import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
+import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client';
 import type { TaskBoardStore } from './store.ts';
 /** Complete keyed Chat renderer props plus the plugin's shared store. */
 export type TeamTaskCardProps = PropsRuntime<'conversation.chat.node', 'team-task'> & PropsLocale<'team.task'> & PropsRenderFactories & {

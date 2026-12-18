@@ -14,7 +14,7 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { progressOf, resolveTask, type BoardMember, type BoardNode, type BoardTask } from './board-model.ts'
 import type { TeamTaskKey } from './locale.ts'
 import { TeamMark } from './TeamMark.tsx'

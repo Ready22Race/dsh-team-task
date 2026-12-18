@@ -59,7 +59,7 @@ export declare const en: {
 export type TeamTaskKey = keyof typeof en;
 /** Simplified Chinese dictionary, key-for-key with English. */
 export declare const zh: Record<TeamTaskKey, string>;
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     interface LocaleNamespaceMap {
         /** Team-task board and conversation card copy. */
         'team.task': TeamTaskKey;

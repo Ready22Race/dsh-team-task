@@ -35,10 +35,10 @@ const MEMBER_DENIED_TOOLS = [
 ] as const
 
 /**
- * DSH 0.2's built-in Agent Teams management tools. They are hidden from a
- * team-task member when they are registered, so a worker cannot start its
- * own native team task by accident. Dynamic on purpose: a profile without
- * the built-in team tools must not fail `tools.restrict()` on unknown names.
+ * DSH's built-in Agent Teams management tools. They are hidden from a
+ * team-task member so a worker cannot start its own native team task by
+ * accident. DSH 0.3's `tools.restrict({ deny })` accepts unoffered names, so
+ * these can be listed even in a profile that does not mount Agent Teams.
  */
 const NATIVE_TEAM_TOOLS = [
   'team_task_create',
@@ -114,10 +114,7 @@ const memberRestrictions = new Map<string, () => void>()
 export function restrictMemberAgent(agent: Agent): void {
   if (memberRestrictions.has(agent.id)) return
   try {
-    const deny: string[] = [...MEMBER_DENIED_TOOLS]
-    for (const name of NATIVE_TEAM_TOOLS) {
-      if (agent.ctx.tools.get(name) !== undefined) deny.push(name)
-    }
+    const deny: string[] = [...MEMBER_DENIED_TOOLS, ...NATIVE_TEAM_TOOLS]
     const dispose = agent.ctx.effect(() => {
       const unrestrict = agent.ctx.tools.restrict({ deny })
       return () => {
@@ -174,7 +171,7 @@ export async function spawnMember(
   if (provider === undefined) {
     throw new Error(`team-task: no subagent provider "${config.provider}" is registered`)
   }
-  if (provider.prepareContinuable === undefined) {
+  if (provider.continuable !== true) {
     throw new Error(`team-task: provider "${config.provider}" does not support continuable members`)
   }
   const agentOptions: AgentOptions = {}

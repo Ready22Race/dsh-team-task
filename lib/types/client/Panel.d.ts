@@ -12,7 +12,7 @@
  * @module team-task/client/panel
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots';
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client';
 import type { TaskBoardStore } from './store.ts';
 /** Window event the conversation card fires to (re)open the board. */
 export declare const OPEN_BOARD_EVENT = "team-task:open-board";

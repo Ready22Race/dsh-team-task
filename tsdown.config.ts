@@ -19,9 +19,11 @@ import { transform } from 'lightningcss'
 import { defineConfig, type UserConfig } from 'tsdown'
 
 /**
- * Platform seed entries the DSH 0.2 browser module table answers (external).
- * Mirrors the shell's static module list; anything else is either inlined
- * (wire/type layers) or a build error.
+ * The DSH 0.3 shared client baseline (external). React and React DOM come
+ * from the `ui-react` immediately row; `ui-slots`, `ui-primitives`, and
+ * `ui-dockkit` are dynamic packages whose module ids the module table also
+ * answers. Anything outside this baseline is either inlined (wire/type
+ * layers) or a build error.
  */
 const PLATFORM_MODULES = [
   'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis', 'zod',
