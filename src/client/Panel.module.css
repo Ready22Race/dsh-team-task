@@ -8,6 +8,7 @@
   top: 56px;
   right: 16px;
   bottom: 16px;
+  width: min(400px, calc(100vw - 24px));
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -66,6 +67,14 @@
 
 .pillCount { color: var(--tt-dim); font-weight: 400; font-variant-numeric: tabular-nums; }
 
+.dotWarn {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tt-amber);
+  flex: none;
+}
+
 .pulse {
   width: 6px;
   height: 6px;
@@ -88,7 +97,7 @@
 /* ---- panel card ---- */
 
 .panel {
-  width: 384px;
+  width: 100%;
   max-height: 100%;
   display: flex;
   flex-direction: column;
@@ -203,15 +212,29 @@
   font-weight: 700;
 }
 
+.reviewPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 99px;
+  background: rgba(255, 184, 92, 0.1);
+  border: 1px solid rgba(255, 184, 92, 0.25);
+  color: var(--tt-amber);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .elapsed { font: 10px/1 ui-monospace, monospace; color: var(--tt-dim); }
 
 .fraction { margin-left: auto; font-size: 11px; color: var(--tt-dim); }
 .fraction b { font-size: 17px; color: var(--dsw-alias-label-primary); letter-spacing: -0.04em; font-weight: 750; }
 
-.segments { display: flex; gap: 5px; margin-top: 12px; }
+.segments { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; }
 
 .segment {
-  flex: 1;
+  flex: 1 0 6px;
+  min-width: 6px;
   height: 4px;
   border-radius: 99px;
   background: var(--tt-surface2);
@@ -445,8 +468,8 @@
   color: var(--tt-muted);
 }
 
-.runLine .ok { color: var(--tt-cyan); }
-.runLine .warn { color: var(--tt-amber); }
+.ok { color: var(--tt-cyan); }
+.warn { color: var(--tt-amber); }
 
 .outputBlock {
   font-size: 10.5px;
@@ -483,11 +506,17 @@
   gap: 7px;
   align-items: baseline;
   padding: 6px 10px;
+  border: 1px solid rgba(255, 184, 92, 0.2);
   border-radius: 9px;
+  font: inherit;
   font-size: 11px;
+  text-align: left;
+  cursor: pointer;
   background: rgba(255, 184, 92, 0.1);
   color: var(--tt-amber);
 }
+
+.attentionReview:hover { background: rgba(255, 184, 92, 0.16); }
 
 .attentionMail {
   display: flex;
@@ -513,4 +542,94 @@
   flex: none;
 }
 
-.footModel { margin-left: auto; font-family: ui-monospace, monospace; }
+.footModel { margin-left: auto; font-family: ui-monospace, monospace; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- newer controls ---- */
+
+.taskSwitch {
+  max-width: 150px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--tt-border);
+  border-radius: 7px;
+  background: var(--tt-surface2);
+  color: var(--tt-muted);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.taskSwitch:focus-visible,
+.filter:focus-visible,
+.tiny:focus-visible,
+.pill:focus-visible,
+.copyButton:focus-visible,
+.sessionLink:focus-visible,
+.inspectClose:focus-visible {
+  outline: 2px solid var(--tt-primary);
+  outline-offset: 1px;
+}
+
+.empty {
+  padding: 22px 12px;
+  text-align: center;
+  color: var(--tt-dim);
+  font-size: 11px;
+}
+
+.muted { color: var(--tt-dim); font-size: 10.5px; }
+
+.blockLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: var(--tt-dim);
+  font: 700 8px/1.4 ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.copyButton {
+  border: 1px solid var(--tt-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tt-muted);
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.copyButton:hover { background: var(--tt-surface2); color: var(--dsw-alias-label-primary); }
+
+.sessionLink {
+  align-self: flex-start;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--tt-primary-text);
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.sessionLink:hover { color: var(--dsw-alias-label-primary); }
+
+/* ---- small screens: the rail becomes a full-width sheet ---- */
+
+@media (max-width: 640px) {
+  .host {
+    top: 52px;
+    right: 8px;
+    left: 8px;
+    bottom: 8px;
+    width: auto;
+  }
+  .panel { border-radius: 16px; }
+  .pill { max-width: calc(100vw - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

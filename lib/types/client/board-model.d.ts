@@ -41,7 +41,7 @@ export interface BoardMessage {
     readonly id: string;
     readonly from: string;
     readonly to: string;
-    readonly content: string;
+    readonly ts?: number;
     readonly deliveredAt?: number;
 }
 export interface BoardState {
@@ -59,6 +59,8 @@ export interface BoardState {
 }
 export interface BoardTask {
     readonly workspace: string;
+    /** Canonical workspace directory; present on newer host routes. */
+    readonly workspacePath?: string;
     readonly state: BoardState;
     readonly activity: Readonly<Record<string, 'running' | 'idle' | 'ready'>>;
 }
@@ -78,7 +80,7 @@ export declare function progressOf(state: BoardState): {
 };
 /**
  * Resolve a card/pin reference to a live task. Conversation cards fold the
- * `team_task_create` ARGUMENTS, which only yield the name slug — the real id
+ * `teamwork_create` ARGUMENTS, which only yield the name slug — the real id
  * carries a host-minted `YYYYMMDD-HHmmss-` prefix (storage v2). Match the
  * exact id first, then the slug suffix, preferring the newest match.
  */

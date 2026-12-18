@@ -1,15 +1,15 @@
 /**
  * team-task conversation card definition: folds the durable first-party
- * `tool/call` + `tool/result` records of `team_task_create` into one keyed
+ * `tool/call` + `tool/result` records of `teamwork_create` into one keyed
  * chat node, so the card survives restarts and renders in historical
  * sessions without any out-of-repo event type.
  * @module team-task/client/card-definition
  */
 
 import type {
-  ChatConversationViewNode,
   ConversationNodeDefinition,
-} from '@deepseek-ai/dsh-client-runtime/client'
+} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { ChatConversationViewNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 // Module-loading imports: declaration merges must be present in the program.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-session/types'
@@ -23,11 +23,19 @@ export interface TeamTaskCardData {
   readonly seededNodes: number
 }
 
-declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
+declare module '@deepseek-ai/dsh-client-ui-chat/client' {
   interface ChatNodeDataMap {
     /** Long-horizon team-task summary card anchoring the conversation. */
     'team-task': TeamTaskCardData
   }
+}
+
+/** Presentation metadata attached by the `teamwork_create` tool result. */
+export interface TeamTaskCreateMeta {
+  readonly taskId: string
+  readonly name: string
+  readonly goal: string
+  readonly seededNodes: number
 }
 
 /** Folded create-call record (the node's business state). */
@@ -64,7 +72,7 @@ export const teamTaskCardDefinition: ConversationNodeDefinition<TeamTaskNodeStat
   kind: 'team-task',
   target: 'chat',
   match: (event) => {
-    if (event.type === 'tool/call' && event.data.name === 'team_task_create') {
+    if (event.type === 'tool/call' && event.data.name === 'teamwork_create') {
       return parseCreateArgs(event.data.arguments) === undefined
         ? null
         : { id: String(event.data.callId), role: 'start' }
@@ -76,7 +84,7 @@ export const teamTaskCardDefinition: ConversationNodeDefinition<TeamTaskNodeStat
   },
   start: (_context, match) => {
     if (match.event.type !== 'tool/call') {
-      throw new Error('team-task card start requires a team_task_create tool/call')
+      throw new Error('team-task card start requires a teamwork_create tool/call')
     }
     const parsed = parseCreateArgs(match.event.data.arguments)
     if (parsed === undefined) throw new Error('team-task card start requires valid create arguments')
@@ -84,10 +92,17 @@ export const teamTaskCardDefinition: ConversationNodeDefinition<TeamTaskNodeStat
   },
   update: (context, match) => {
     if (match.event.type !== 'tool/result') return context.state
-    const failed = match.event.data.error !== undefined
-      || match.event.data.message.content.some(block => block.type === 'tool-result' && block.isError === true)
+    // DSH 0.2 carries the failure flag on the tool-result message itself.
+    const failed = match.event.data.error !== undefined || match.event.data.message.isError === true
     if (failed) return context.state
-    return { ...context.state, accepted: true }
+    // The tool's presentation metadata carries the host-minted task id. The
+    // arguments alone cannot reconstruct it for non-ASCII names (or the
+    // timestamp prefix), so prefer the authoritative id when present.
+    const meta = match.event.data.meta as Partial<TeamTaskCreateMeta> | undefined
+    const taskId = typeof meta?.taskId === 'string' && meta.taskId !== ''
+      ? meta.taskId
+      : context.state.taskId
+    return { ...context.state, accepted: true, taskId }
   },
   buildViewNode: (context): ChatConversationViewNode | null => {
     if (context.start === undefined) return null

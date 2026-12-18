@@ -1,6 +1,6 @@
 {
   "name": "@ready22race/dsh-team-task",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "team-task for DeepSeek Harness: long-horizon multi-agent tasks — a lead plans a reviewed DAG, durable members execute, an event log is the single truth, and a resident reconciler survives crashes and restarts.",
   "type": "module",
   "main": "lib/index.js",
@@ -15,13 +15,17 @@
     "./client": {
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
-    }
+    },
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib",
     "playbooks",
     "cordis.patch.yml",
-    "docs/design.md",
+    "docs",
+    "locale",
+    "icon.svg",
     "README.md"
   ],
   "license": "MIT",
@@ -49,17 +53,22 @@
     "llm"
   ],
   "engines": {
-    "node": "^22.19.0 || >=24"
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.3.0-rc.4 <0.4.0"
   },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
+      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-ui-conversation"
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ],
       "platform": "web"
     }
@@ -71,26 +80,28 @@
     "prepublishOnly": "pnpm build && pnpm verify"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1-rc.1",
-    "@deepseek-ai/dsh-agent": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-llm": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-session": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-subagent": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-system-prompt": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-tools": "^0.1.0-rc.6",
-    "@deepseek-ai/schemastery": "^3.18.1-rc.1",
-    "@deepseek-ai/dsh-client-locale": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-runtime": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-ui-conversation": "^0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-ui-slots": "^0.1.0-rc.6",
-    "react": "^18.2.0",
-    "@deepseek-ai/dsh-commands": "^0.1.0-rc.6"
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-commands": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-subagent": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-workspace": "0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
       "optional": true
     },
     "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-commands": {
       "optional": true
     },
     "@deepseek-ai/dsh-llm": {
@@ -108,59 +119,52 @@
     "@deepseek-ai/dsh-tools": {
       "optional": true
     },
+    "@deepseek-ai/dsh-host-webserver": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-workspace": {
+      "optional": true
+    },
     "@deepseek-ai/schemastery": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-locale": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-runtime": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-ui-conversation": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-ui-slots": {
       "optional": true
     },
     "react": {
       "optional": true
     },
-    "@deepseek-ai/dsh-commands": {
+    "react-dom": {
       "optional": true
     }
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-agent": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-llm": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-session": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-subagent": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-system-prompt": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-tools": "0.1.0-rc.6",
-    "@deepseek-ai/schemastery": "^3.18.1",
+    "@deepseek-ai/cordis": "~4.2.1",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-commands": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-subagent": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-workspace": "0.3.0-rc.4",
+    "@deepseek-ai/schemastery": "~3.20.1",
+    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-locale": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-chat": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-layout": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-session": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.4",
     "@types/node": "^24.13.3",
     "typescript": "^5.9.3",
-    "@deepseek-ai/dsh-client-locale": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-runtime": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-ui-conversation": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.1.0-rc.6",
-    "@deepseek-ai/dsh-client-ui-slots": "0.1.0-rc.6",
-    "@types/react": "~18.3.1",
-    "@types/react-dom": "^18.3.7",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "lightningcss": "^1.33.0",
     "tsdown": "0.22.2",
-    "@deepseek-ai/dsh-commands": "0.1.0-rc.6"
-  },
-  "dshClient": {
-    "inject": [
-      "@deepseek-ai/dsh-client-locale",
-      "@deepseek-ai/dsh-client-runtime",
-      "@deepseek-ai/dsh-client-ui-conversation"
-    ],
-    "platform": "web"
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.4",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.4"
   },
   "publishConfig": {
     "access": "public",

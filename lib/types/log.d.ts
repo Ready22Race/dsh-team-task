@@ -19,6 +19,12 @@ export declare function sanitizeTaskId(name: string): string;
  * across same-named tasks and makes `tasks/` an ordered task list.
  */
 export declare function mintTaskId(name: string, at: Date): string;
+/**
+ * Resolve where a task actually lives: v2 `tasks/<id>` first, then the
+ * legacy v1 flat `<stateRoot>/<id>` (pre-redesign tasks keep working).
+ * Missing tasks resolve to the v2 location (creation target).
+ */
+export declare function resolveTaskDir(stateRoot: string, taskId: string): Promise<string>;
 /** Read and parse the raw log ([] for a missing file). */
 export declare function readLog(stateRoot: string, taskId: string): Promise<LogLine[]>;
 /** Strict parse for the MUTATION path (review P1-2): locates the last good

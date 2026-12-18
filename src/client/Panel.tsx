@@ -1,25 +1,35 @@
 /**
- * The team-task board — V3 "right rail card" (approved mockup): run header
- * with Live chip / elapsed / big fraction, glowing per-node segments,
- * All·Active·Issues filters, node cards with icon rail + connector, a
- * click-to-inspect drawer (latest run, output excerpt, rework feedback),
- * and a footer status bar. Surfaces/text ride the host --dsw-alias-*
- * tokens; the violet/cyan/amber accents are the panel's identity.
+ * The team-task board — a right-rail card rendered inside the host's
+ * `shell.overlay` slot. It shows every team task the host's workspace
+ * registry can see, defaults to the newest active one, and lets the user
+ * switch tasks, filter nodes, inspect runs, copy a node's output, and jump to
+ * the lead or a member session.
+ *
+ * Surfaces/text ride the host --dsw-alias-* tokens; the violet/cyan/amber
+ * accents are the panel's own identity. Visible copy goes through the host
+ * locale service (ctx.locale). The panel owns no data: it renders the shared
+ * polled store so the conversation card and the board always agree.
  * @module team-task/client/panel
  */
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { progressOf, resolveTask, type BoardMember, type BoardNode, type BoardTask } from './board-model.ts'
+import type { TeamTaskKey } from './locale.ts'
 import { TeamMark } from './TeamMark.tsx'
+import type { TaskBoardStore } from './store.ts'
 import css from './Panel.module.css'
 
 /** Window event the conversation card fires to (re)open the board. */
 export const OPEN_BOARD_EVENT = 'team-task:open-board'
 
-interface SessionListLike {
-  subscribe(listener: () => void): () => void
-  getSnapshot(): { current?: SessionId | undefined }
+type Translate = TranslateNS<'team.task'>
+
+/** Props injected by the client plugin when it registers the overlay entry. */
+export interface PanelProps extends PropsLocale<'team.task'> {
+  store: TaskBoardStore
+  openSession: (id: SessionId) => void
 }
 
 function initialOf(name: string): string {
@@ -59,21 +69,31 @@ function nodeIcon(node: BoardNode, index: number): { className: string; glyph: s
   }
 }
 
-function stateLabel(node: BoardNode): { text: string; className: string } {
+/** Localized label key for one node's current status. */
+function nodeStatusKey(node: BoardNode): TeamTaskKey {
   const outcome = node.runs.at(-1)?.outcome
   switch (node.status) {
-    case 'approved': return { text: 'done', className: `${css.state} ${css.stateOk}` }
-    case 'running': return { text: 'running', className: `${css.state} ${css.stateRun}` }
-    case 'dispatched': return { text: 'dispatched', className: `${css.state} ${css.stateRun}` }
-    case 'awaiting_review':
-      return outcome === 'completed'
-        ? { text: 'review', className: `${css.state} ${css.stateWarn}` }
-        : { text: 'unclaimed', className: `${css.state} ${css.stateWarn}` }
-    case 'cancelled': return { text: 'cancelled', className: css.state ?? '' }
-    default:
-      return node.dependsOn.length > 0
-        ? { text: 'blocked', className: css.state ?? '' }
-        : { text: 'queued', className: css.state ?? '' }
+    case 'approved': return 'stateDone'
+    case 'running': return 'stateRunning'
+    case 'dispatched': return 'stateDispatched'
+    case 'awaiting_review': return outcome === 'completed' ? 'stateReview' : 'stateUnclaimed'
+    case 'cancelled': return 'stateCancelled'
+    default: return node.dependsOn.length > 0 ? 'stateBlocked' : 'stateQueued'
+  }
+}
+
+function stateLabel(node: BoardNode, tt: Translate): { text: string; className: string } {
+  const key = nodeStatusKey(node)
+  const tone = key === 'stateDone'
+    ? css.stateOk
+    : key === 'stateRunning' || key === 'stateDispatched'
+      ? css.stateRun
+      : key === 'stateReview' || key === 'stateUnclaimed'
+        ? css.stateWarn
+        : ''
+  return {
+    text: tt(key),
+    className: `${css.state}${tone === '' ? '' : ` ${tone}`}`,
   }
 }
 
@@ -95,128 +115,176 @@ function isActive(node: BoardNode): boolean {
   return node.status === 'running' || node.status === 'dispatched'
 }
 
-function TaskRow({ node, index, now, isLast, selected, onSelect }: {
+function outcomeLabel(outcome: string | undefined, tt: Translate): string {
+  switch (outcome) {
+    case 'completed': return tt('runCompleted')
+    case 'turn_ended': return tt('runTurnEnded')
+    case 'failed': return tt('runFailed')
+    default: return outcome ?? tt('runOpen')
+  }
+}
+
+function orderedTasks(tasks: readonly BoardTask[]): BoardTask[] {
+  return [...tasks].sort((a, b) => {
+    const aActive = a.state.finishedAt === undefined
+    const bActive = b.state.finishedAt === undefined
+    if (aActive !== bActive) return aActive ? -1 : 1
+    return b.state.createdAt - a.state.createdAt
+  })
+}
+
+function TaskRow({ node, index, now, isLast, selected, tt, onSelect }: {
   node: BoardNode
   index: number
   now: number
   isLast: boolean
   selected: boolean
+  tt: Translate
   onSelect: () => void
 }) {
   const icon = nodeIcon(node, index)
-  const state = stateLabel(node)
+  const state = stateLabel(node, tt)
   const duration = runDuration(node, now)
   const blocked = node.status === 'pending' && node.dependsOn.length > 0
   return (
-    <button type="button" className={`${css.task} ${selected ? css.taskSelected : ''}`} onClick={onSelect}>
-      <i className={icon.className}>{icon.glyph}</i>
-      {!isLast && <i className={css.line} />}
+    <button
+      type="button"
+      className={`${css.task} ${selected ? css.taskSelected : ''}`}
+      onClick={onSelect}
+      aria-expanded={selected}
+      title={node.goal ?? node.title}
+    >
+      <i className={icon.className} aria-hidden="true">{icon.glyph}</i>
+      {!isLast && <i className={css.line} aria-hidden="true" />}
       <div className={css.taskTitle}>
         <span className={css.taskKey}>{node.key}</span>
         <span className={state.className}>{state.text}</span>
       </div>
-      <div className={css.taskDesc} title={node.goal ?? node.title}>{node.title}</div>
+      <div className={css.taskDesc}>{node.title}</div>
       <div className={css.taskMeta}>
         {node.assignee !== undefined && (
           <>
-            <i className={css.avatar}>{initialOf(node.assignee)}</i>
+            <i className={css.avatar} aria-hidden="true">{initialOf(node.assignee)}</i>
             {node.assignee}
           </>
         )}
         {node.attempts > 1
-          ? <span className={css.retry}>attempt {node.attempts}</span>
+          ? <span className={css.retry}>{tt('attemptN', { n: node.attempts })}</span>
           : blocked
-            ? <span className={css.waits}>waits {node.dependsOn.join(', ')}</span>
+            ? <span className={css.waits}>{tt('waitsFor', { deps: node.dependsOn.join(', ') })}</span>
             : duration !== undefined && <span className={css.duration}>{duration}</span>}
       </div>
     </button>
   )
 }
 
-function Inspector({ node, members, onClose, openSession }: {
+function Inspector({ node, members, tt, onClose, openSession }: {
   node: BoardNode
   members: readonly BoardMember[]
+  tt: Translate
   onClose: () => void
   openSession: (id: SessionId) => void
 }) {
+  const [copied, setCopied] = useState(false)
   const run = node.runs.at(-1)
   const member = members.find(m => m.name === node.assignee)
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1600)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const copyOutput = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(node.output ?? '')
+      setCopied(true)
+    } catch {
+      // Clipboard may be unavailable on insecure origins; keep the button inert.
+    }
+  }
+
   return (
-    <div className={css.inspector}>
+    <aside className={css.inspector} aria-label={node.key}>
       <div className={css.inspectHead}>
         <div>
           <b>{node.key}</b>
-          <div className={css.inspectSub}>{node.status} · attempt {Math.max(node.attempts, 1)} · fence {node.fence}</div>
+          <div className={css.inspectSub}>
+            {tt('inspectMeta', {
+              status: tt(nodeStatusKey(node)),
+              attempt: Math.max(node.attempts, 1),
+              fence: node.fence,
+            })}
+          </div>
         </div>
-        <button type="button" className={css.inspectClose} onClick={onClose}>×</button>
+        <button type="button" className={css.inspectClose} onClick={onClose} aria-label={tt('close')}>×</button>
       </div>
       <div className={css.inspectBody}>
+        {node.runs.length === 0 && <div className={css.muted}>{tt('noRuns')}</div>}
         {node.runs.map(r => (
-          <div key={r.fence} className={css.runLine}>
+          <div key={`${r.fence}:${r.startedAt}`} className={css.runLine}>
             <span>#{r.fence}</span>
             <span>{r.memberName}</span>
-            <span className={r.outcome === 'completed' ? 'ok' : r.outcome === undefined ? '' : 'warn'}>
-              {r.outcome ?? 'open'}
+            <span className={r.outcome === 'completed' ? css.ok : r.outcome === undefined ? '' : css.warn}>
+              {outcomeLabel(r.outcome, tt)}
             </span>
             {r.settledBy !== undefined && <span>via {r.settledBy}</span>}
             {r.settledAt !== undefined && <span>{formatElapsed(r.settledAt - r.startedAt)}</span>}
           </div>
         ))}
-        {node.feedback !== undefined && <div className={css.feedbackBlock}>rework: {node.feedback}</div>}
-        {node.output !== undefined && <div className={css.outputBlock}>{node.output}</div>}
-        {member !== undefined && member.sessionId !== '' && (
-          <div className={css.runLine}>
-            <span
-              style={{ cursor: 'pointer', textDecoration: 'underline' }}
-              onClick={() => openSession(member.sessionId as SessionId)}
-            >
-              open {member.name}'s session →
-            </span>
+        {node.feedback !== undefined && (
+          <div>
+            <div className={css.blockLabel}>{tt('reworkFeedback')}</div>
+            <div className={css.feedbackBlock}>{node.feedback}</div>
           </div>
         )}
+        {node.output !== undefined
+          ? (
+            <div>
+              <div className={css.blockLabel}>
+                <span>output</span>
+                <button type="button" className={css.copyButton} onClick={() => { void copyOutput() }}>
+                  {copied ? tt('copied') : tt('copy')}
+                </button>
+              </div>
+              <div className={css.outputBlock}>{node.output}</div>
+            </div>
+          )
+          : <div className={css.muted}>{tt('noOutput')}</div>}
+        {member !== undefined && member.sessionId !== '' && (
+          <button
+            type="button"
+            className={css.sessionLink}
+            onClick={() => openSession(member.sessionId as SessionId)}
+          >
+            {tt('openMember', { name: member.name })} →
+          </button>
+        )}
       </div>
-    </div>
+    </aside>
   )
 }
 
 type ViewMode = 'board' | 'pill' | 'hidden'
 
-/** The floater. Board ↔ pill (–) ↔ hidden (×); session-follow. */
-export function Panel({ sessionsList, openSession }: {
-  sessionsList: SessionListLike
-  openSession: (id: SessionId) => void
-}) {
-  const [tasks, setTasks] = useState<readonly BoardTask[]>([])
+/** The floater. Board ↔ pill ↔ hidden; task switcher; session-follow. */
+export function Panel({ store, openSession, t }: PanelProps) {
+  // The slot's locale seat (`locale: NS` on registration) re-renders the
+  // component when the host language changes; helpers keep the short alias.
+  const tt: Translate = t
+  const tasks = useSyncExternalStore(store.subscribe, store.getSnapshot)
   const [mode, setMode] = useState<ViewMode>('pill')
   const [autoOpenedFor, setAutoOpenedFor] = useState<string>('')
   /** Task the user explicitly asked for (card button / switcher); wins over
-   * the "newest unfinished" default until they pick something else. */
+   * the newest-active default until they pick something else. */
   const [pinnedTaskId, setPinnedTaskId] = useState<string | undefined>()
   const [filter, setFilter] = useState<Filter>('all')
   const [selectedKey, setSelectedKey] = useState<string | undefined>()
   const [now, setNow] = useState<number>(() => Date.now())
-  const current = useSyncExternalStore(sessionsList.subscribe, sessionsList.getSnapshot).current
 
   useEffect(() => {
-    let cancelled = false
-    let inFlight = false
-    const tick = async (): Promise<void> => {
-      if (inFlight) return
-      inFlight = true
-      try {
-        const response = await fetch('/plugins/team-task/state', { cache: 'no-store' })
-        if (!response.ok) return
-        const body = (await response.json()) as { tasks?: BoardTask[] }
-        if (!cancelled && Array.isArray(body.tasks)) setTasks(body.tasks)
-      } catch {
-        // Host restarting; keep the last snapshot.
-      } finally {
-        inFlight = false
-      }
-    }
-    void tick()
-    const timer = setInterval(() => { void tick(); setNow(Date.now()) }, 1500)
-    return () => { cancelled = true; clearInterval(timer) }
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
   }, [])
 
   useEffect(() => {
@@ -229,21 +297,31 @@ export function Panel({ sessionsList, openSession }: {
     return () => window.removeEventListener(OPEN_BOARD_EVENT, onOpen)
   }, [])
 
-  const mine = useMemo(
-    () => tasks.filter(t => current !== undefined && t.state.leadSessionId === current),
-    [tasks, current],
-  )
-  const task = (pinnedTaskId === undefined ? undefined : resolveTask(mine, pinnedTaskId))
-    ?? mine.find(t => t.state.finishedAt === undefined)
-    ?? mine.at(-1)
+  useEffect(() => {
+    if (selectedKey === undefined) return
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setSelectedKey(undefined)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectedKey])
+
+  const ordered = useMemo(() => orderedTasks(tasks), [tasks])
+  const task = (pinnedTaskId === undefined ? undefined : resolveTask(ordered, pinnedTaskId))
+    ?? ordered.find(t => t.state.finishedAt === undefined)
+    ?? ordered[0]
+
+  const taskId = task?.state.id
+  useEffect(() => {
+    setSelectedKey(undefined)
+    setFilter('all')
+  }, [taskId])
 
   useEffect(() => {
-    if (task !== undefined && task.state.id !== autoOpenedFor) {
-      setAutoOpenedFor(task.state.id)
-      if (pinnedTaskId === undefined) setMode('board')
-      setSelectedKey(undefined)
-      setFilter('all')
-    }
+    if (task === undefined || task.state.finishedAt !== undefined) return
+    if (task.state.id === autoOpenedFor) return
+    setAutoOpenedFor(task.state.id)
+    if (pinnedTaskId === undefined) setMode('board')
   }, [task, autoOpenedFor, pinnedTaskId])
 
   if (task === undefined || mode === 'hidden') return null
@@ -266,13 +344,24 @@ export function Panel({ sessionsList, openSession }: {
   const nodes = task.state.nodes
   const activeCount = nodes.filter(isActive).length
   const issueCount = nodes.filter(isIssue).length
+  const reviewNodes = nodes.filter(n => n.status === 'awaiting_review')
   const queuedMail = task.state.messages.filter(m => m.deliveredAt === undefined)
 
   if (mode === 'pill') {
     return (
       <div className={css.host}>
-        <button type="button" className={css.pill} onClick={() => setMode('board')}>
-          {anyRunning && <span className={css.pulse} />}
+        <button
+          type="button"
+          className={css.pill}
+          data-window-drag-exclude
+          onClick={() => setMode('board')}
+          aria-label={`${tt('panelLabel')} — ${task.state.name}`}
+        >
+          {anyRunning
+            ? <span className={css.pulse} />
+            : reviewNodes.length > 0 && task.state.finishedAt === undefined
+              ? <span className={css.dotWarn} />
+              : null}
           {task.state.name}
           <span className={css.pillCount}>{progress.done}/{progress.total}</span>
         </button>
@@ -285,76 +374,114 @@ export function Panel({ sessionsList, openSession }: {
   const elapsedMs = (task.state.finishedAt ?? now) - task.state.createdAt
   const runningCount = Object.values(task.activity).filter(a => a === 'running').length
 
+  const switchTask = (id: string): void => {
+    setPinnedTaskId(id)
+    setSelectedKey(undefined)
+    setFilter('all')
+  }
+
   return (
     <div className={css.host}>
-      <section className={css.panel} data-team-task-board>
+      <section
+        className={css.panel}
+        data-team-task-board
+        data-window-drag-exclude
+        aria-label={tt('panelLabel')}
+      >
         <header className={css.head}>
           <div className={css.headRow}>
             <div className={css.runIcon}><TeamMark size={16} /></div>
             <div className={css.headTitles}>
               <div className={css.runName} title={task.state.goal}>{task.state.name}</div>
-              <div className={css.runId}>{task.state.id}</div>
+              <div className={css.runId} title={task.state.id}>
+                {task.workspace !== '' ? `${task.workspace} · ` : ''}{task.state.id}
+              </div>
             </div>
             <div className={css.headActions}>
-              {mine.length > 1 && (
+              {task.state.leadSessionId !== '' && (
                 <button
                   type="button"
                   className={css.tiny}
-                  title={`本会话 ${mine.length} 个任务 · 切换到下一个`}
-                  onClick={() => {
-                    const index = mine.findIndex(t => t.state.id === task.state.id)
-                    const next = mine[(index + 1) % mine.length]
-                    if (next !== undefined) {
-                      setPinnedTaskId(next.state.id)
-                      setSelectedKey(undefined)
-                      setFilter('all')
-                    }
-                  }}
-                >⇄</button>
+                  title={tt('openLead')}
+                  aria-label={tt('openLead')}
+                  onClick={() => openSession(task.state.leadSessionId as SessionId)}
+                >↗</button>
               )}
-              <button type="button" className={css.tiny} title="收起" onClick={() => setMode('pill')}>—</button>
-              <button type="button" className={css.tiny} title="关闭" onClick={() => setMode('hidden')}>×</button>
+              <button type="button" className={css.tiny} title={tt('minimize')} aria-label={tt('minimize')} onClick={() => setMode('pill')}>—</button>
+              <button type="button" className={css.tiny} title={tt('close')} aria-label={tt('close')} onClick={() => setMode('hidden')}>×</button>
             </div>
           </div>
           <div className={css.statusRow}>
             {task.state.finishedAt !== undefined
-              ? <span className={css.idle}>{task.state.finishStatus}</span>
+              ? <span className={css.idle}>{tt('finished')}</span>
               : anyRunning
-                ? <span className={css.live}><i className={css.pulse} />Live</span>
-                : <span className={css.idle}>Waiting</span>}
-            <span className={css.elapsed}>{formatElapsed(elapsedMs)} elapsed</span>
-            <span className={css.fraction}><b>{progress.done}</b> / {progress.total}</span>
+                ? <span className={css.live}><i className={css.pulse} />{tt('live')}</span>
+                : reviewNodes.length > 0
+                  ? <span className={css.reviewPill}>{tt('reviewStatus')}</span>
+                  : <span className={css.idle}>{tt('waiting')}</span>}
+            <span className={css.elapsed}>{tt('elapsed', { time: formatElapsed(elapsedMs) })}</span>
+            <span className={css.fraction} title={tt('stageApproved', { done: progress.done, total: progress.total })}>
+              <b>{progress.done}</b> / {progress.total}
+            </span>
           </div>
-          <div className={css.segments}>
+          <div className={css.segments} aria-hidden="true">
             {nodes.map(node => <i key={node.key} className={segmentClass(node)} title={`${node.key} · ${node.status}`} />)}
           </div>
         </header>
 
         <div className={css.tools}>
-          <button type="button" className={`${css.filter} ${filter === 'all' ? css.filterOn : ''}`} onClick={() => applyFilter('all')}>
-            All<span className={css.count}>{nodes.length}</span>
+          <button type="button" className={`${css.filter} ${filter === 'all' ? css.filterOn : ''}`} aria-pressed={filter === 'all'} onClick={() => applyFilter('all')}>
+            {tt('filterAll')}<span className={css.count}>{nodes.length}</span>
           </button>
-          <button type="button" className={`${css.filter} ${filter === 'active' ? css.filterOn : ''}`} onClick={() => applyFilter('active')}>
-            Active<span className={css.count}>{activeCount}</span>
+          <button type="button" className={`${css.filter} ${filter === 'active' ? css.filterOn : ''}`} aria-pressed={filter === 'active'} onClick={() => applyFilter('active')}>
+            {tt('filterActive')}<span className={css.count}>{activeCount}</span>
           </button>
-          <button type="button" className={`${css.filter} ${filter === 'issues' ? css.filterOn : ''}`} onClick={() => applyFilter('issues')}>
-            Issues<span className={css.count}>{issueCount}</span>
+          <button type="button" className={`${css.filter} ${filter === 'issues' ? css.filterOn : ''}`} aria-pressed={filter === 'issues'} onClick={() => applyFilter('issues')}>
+            {tt('filterIssues')}<span className={css.count}>{issueCount}</span>
           </button>
           <span className={css.toolSpacer} />
-          <span className={css.autoTag}>EVENT LOG</span>
+          {ordered.length > 1
+            ? (
+              <select
+                className={css.taskSwitch}
+                value={task.state.id}
+                aria-label={tt('switchTask')}
+                onChange={event => switchTask(event.target.value)}
+              >
+                {ordered.map(candidate => (
+                  <option key={`${candidate.workspacePath ?? candidate.workspace}/${candidate.state.id}`} value={candidate.state.id}>
+                    {candidate.workspace !== '' ? `${candidate.workspace} · ` : ''}{candidate.state.name}
+                  </option>
+                ))}
+              </select>
+            )
+            : <span className={css.autoTag}>EVENT LOG</span>}
         </div>
 
-        {queuedMail.length > 0 && (
+        {(reviewNodes.length > 0 || queuedMail.length > 0) && (
           <div className={css.attention}>
+            {reviewNodes.length > 0 && (
+              <button
+                type="button"
+                className={css.attentionReview}
+                onClick={() => {
+                  applyFilter('issues')
+                  setSelectedKey(reviewNodes[0]?.key)
+                }}
+              >
+                <span>! {tt('reviewKeys', { keys: reviewNodes.map(n => n.key).join(', ') })}</span>
+              </button>
+            )}
             {queuedMail.slice(0, 3).map(message => (
               <span key={message.id} className={css.attentionMail}>
-                ✉ {message.from} → {message.to} · queued for the next turn
+                ✉ {tt('mailQueued', { from: message.from, to: message.to })}
               </span>
             ))}
           </div>
         )}
 
         <div className={css.list}>
+          {visible.length === 0 && <div className={css.empty}>{tt('emptyFilter')}</div>}
           {visible.map((node) => (
             <TaskRow
               key={node.key}
@@ -363,6 +490,7 @@ export function Panel({ sessionsList, openSession }: {
               now={now}
               isLast={node === visible.at(-1)}
               selected={node.key === selectedKey}
+              tt={tt}
               onSelect={() => setSelectedKey(node.key === selectedKey ? undefined : node.key)}
             />
           ))}
@@ -372,14 +500,15 @@ export function Panel({ sessionsList, openSession }: {
           <Inspector
             node={selected}
             members={members}
+            tt={tt}
             onClose={() => setSelectedKey(undefined)}
             openSession={openSession}
           />
         )}
 
         <footer className={css.foot}>
-          <span>● {members.length} members{runningCount > 0 ? ` · ${runningCount} running` : ''}</span>
-          <span className={css.footModel}>{members.find(m => m.model !== undefined)?.model ?? 'inherited route'}</span>
+          <span>● {tt('membersCount', { n: members.length })}{runningCount > 0 ? ` · ${tt('membersRunning', { n: runningCount })}` : ''}</span>
+          <span className={css.footModel}>{members.find(m => m.model !== undefined)?.model ?? tt('inheritedRoute')}</span>
         </footer>
       </section>
     </div>

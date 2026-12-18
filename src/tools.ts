@@ -1,5 +1,5 @@
 /**
- * The `team_task_*` model-facing tools.
+ * The `teamwork_*` model-facing tools.
  *
  * Thin doors over the event log: each tool resolves the caller's identity
  * (lead = the session that created the task; member = a spawned child),
@@ -10,7 +10,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { JsonValue } from '@deepseek-ai/dsh-session'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { readFile } from 'node:fs/promises'
@@ -97,10 +97,10 @@ async function requireTask(stateRoot: string, callerId: string): Promise<TeamTas
     throw new Error(
       `your previous team task "${finished.name}" is finished (${finished.finishStatus ?? 'completed'}) and archived — `
       + 'finished tasks are immutable. If the new request extends that work, start a FRESH task with '
-      + 'team_task_create (carry over what matters: reference the archived deliverables in the new plan\'s node goals).',
+      + 'teamwork_create (carry over what matters: reference the archived deliverables in the new plan\'s node goals).',
     )
   }
-  throw new Error('no active team task for this session — the lead creates one with team_task_create')
+  throw new Error('no active team task for this session — the lead creates one with teamwork_create')
 }
 
 function requireLead(state: TeamTaskState, callerId: string): void {
@@ -195,7 +195,7 @@ function statusView(ctx: Context, state: TeamTaskState, callerId: string): Recor
   }
 }
 
-/** Register every `team_task_*` tool. */
+/** Register every `teamwork_*` tool. */
 export function registerTeamTaskTools(
   ctx: Context,
   config: ToolsConfig,
@@ -204,8 +204,8 @@ export function registerTeamTaskTools(
   const stateRootOf = (workspace: string): string => join(workspace, config.stateDir)
 
   ctx.tools.register(defineTool({
-    name: 'team_task_create',
-    description: 'Create a long-horizon team task: you become the LEAD (one active task per lead). Optionally seed the plan DAG in the same call. Load the lead playbook first with team_task_playbook(role="lead").',
+    name: 'teamwork_create',
+    description: 'Create a long-horizon team task: you become the LEAD (one active task per lead). Optionally seed the plan DAG in the same call. Load the lead playbook first with teamwork_playbook(role="lead").',
     parameters: {
       name: { type: 'string', required: true, description: 'Task name (its stable id).' },
       goal: { type: 'string', required: true, description: 'The deliverable this task must produce.' },
@@ -222,7 +222,7 @@ export function registerTeamTaskTools(
             depends_on: { type: 'array', items: { type: 'string' } },
             auto_approve: { type: 'boolean', description: 'Fast lane for mechanical nodes: a CLAIMED completion settles straight to approved. Judgment nodes must stay false.' },
             effort: { type: 'string', description: 'Reasoning-effort hint for whoever runs this node.' },
-            assignee: { type: 'string', description: 'Pre-route this node to a member: when its dependencies approve, the scheduler auto-flows it to that member. Unassigned nodes wait for explicit team_task_dispatch.' },
+            assignee: { type: 'string', description: 'Pre-route this node to a member: when its dependencies approve, the scheduler auto-flows it to that member. Unassigned nodes wait for explicit teamwork_dispatch.' },
           },
         },
       },
@@ -238,6 +238,14 @@ export function registerTeamTaskTools(
         },
       },
       render: (_args, value) => [{ type: 'text', text: `team task ${value.task_id} created (${value.nodes} nodes).` }],
+      // The conversation card folds this metadata to learn the authoritative
+      // host-minted task id (the create arguments only carry the name).
+      presentationMeta: (args, value) => ({
+        taskId: value.task_id,
+        name: args.name,
+        goal: args.goal,
+        seededNodes: value.nodes,
+      }),
     },
     async execute(args, exec) {
       const lead = requireAgent(exec)
@@ -248,8 +256,8 @@ export function registerTeamTaskTools(
         const open = existing.nodes.filter(n => n.status !== 'approved' && n.status !== 'cancelled').length
         throw new Error(
           `this session already leads active task "${existing.name}" (${open} node(s) not yet approved). `
-          + 'One active task per session: extend it with team_task_plan, or close it with '
-          + 'team_task_finish before creating another.',
+          + 'One active task per session: extend it with teamwork_plan, or close it with '
+          + 'teamwork_finish before creating another.',
         )
       }
       const taskId = mintTaskId(args.name, new Date())
@@ -264,7 +272,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_playbook',
+    name: 'teamwork_playbook',
     description: 'Load a team-task playbook on demand (progressive protocol loading): "lead" before creating/driving a task, "member" for workers, "recovery" when something looks stuck.',
     parameters: {
       role: { type: 'string', required: true, enum: ['lead', 'member', 'recovery'], description: 'Which playbook to load.' },
@@ -285,7 +293,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_add_member',
+    name: 'teamwork_add_member',
     description: 'Register one member ROLE PROFILE. The member subagent spawns LAZILY at its first node dispatch (no upfront turn is spent). Omitted provider/model inherit your current route; pass them only for heterogeneous teams. effort sizes its reasoning; playbook names a role-specific protocol it loads on demand.',
     parameters: {
       name: { type: 'string', required: true, description: 'Unique member name inside the task.' },
@@ -312,6 +320,9 @@ export function registerTeamTaskTools(
       const stateRoot = stateRootOf(workspace)
       const state = await requireTask(stateRoot, lead.id)
       requireLead(state, lead.id)
+      if (config.memberMaxDepth === 0) {
+        throw new Error('memberMaxDepth is 0 — this deployment forbids spawning members')
+      }
       if (state.members.filter(m => m.retired !== true).length >= config.maxMembers) {
         throw new Error(`member cap reached (${config.maxMembers})`)
       }
@@ -343,7 +354,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_plan',
+    name: 'teamwork_plan',
     description: 'Mutate the plan DAG (lead only): add nodes, update pending/settled nodes, cancel nodes. One node = one reviewable deliverable; wire depends_on for parallelism; auto_approve only for mechanical nodes.',
     parameters: {
       add: {
@@ -412,7 +423,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_dispatch',
+    name: 'teamwork_dispatch',
     description: 'Dispatch one ready node (lead only): bumps its fence and delivers the assignment. assignee "lead" means you execute it yourself inline. Nodes pre-assigned in the plan auto-flow when unlocked — dispatching one that already flowed is a harmless no-op confirming the assignment.',
     parameters: {
       key: { type: 'string', required: true },
@@ -480,7 +491,7 @@ export function registerTeamTaskTools(
         await mutateTask(stateRoot, state.id, () => [
           { type: 'run_started', key: args.key, fence: fresh.fence, sessionId: '' },
         ])
-        return { key: args.key, fence: fresh.fence, assignee: LEAD_KEY, note: 'inline run started; complete it with team_task_complete' }
+        return { key: args.key, fence: fresh.fence, assignee: LEAD_KEY, note: 'inline run started; complete it with teamwork_complete' }
       }
       const member = state.members.find(m => m.name === args.assignee && m.retired !== true)
       if (member === undefined) throw new Error(`no member "${args.assignee}"`)
@@ -498,8 +509,8 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_await',
-    description: 'Block until the given nodes (default: all non-terminal) leave the working states — i.e. until there is review work or everything is done. Use this instead of polling team_task_status.',
+    name: 'teamwork_await',
+    description: 'Block until the given nodes (default: all non-terminal) leave the working states — i.e. until there is review work or everything is done. Use this instead of polling teamwork_status.',
     parameters: {
       keys: { type: 'array', items: { type: 'string' }, description: 'Node keys to wait for (default all).' },
       timeout_seconds: { type: 'number', description: 'Max wait (default 300, cap 900).' },
@@ -555,7 +566,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_complete',
+    name: 'teamwork_complete',
     description: 'Claim completion of YOUR assigned node with its current fence and a self-contained output. A stale-fence rejection means the node was reassigned: stop that work. Call this BEFORE ending your turn.',
     parameters: {
       node_key: { type: 'string', required: true },
@@ -606,7 +617,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_review',
+    name: 'teamwork_review',
     description: 'Review one awaiting_review node (lead only). approve unlocks dependents; rework REQUIRES feedback — the node returns to pending and the next assignment carries your feedback verbatim.',
     parameters: {
       key: { type: 'string', required: true },
@@ -661,7 +672,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_send',
+    name: 'teamwork_send',
     description: 'Send a durable message to the lead or a teammate. The message is safe immediately (event log); the scheduler delivers it when the recipient can receive — no relay, no polling.',
     parameters: {
       to: { type: 'string', required: true, description: '"lead" or a member name.' },
@@ -719,8 +730,8 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_status',
-    description: 'Task snapshot: plan nodes with runs/fences, member activity, the attention list (reviews owed, undelivered mail), and your inbox. Also kicks the scheduler. Prefer team_task_await over polling this.',
+    name: 'teamwork_status',
+    description: 'Task snapshot: plan nodes with runs/fences, member activity, the attention list (reviews owed, undelivered mail), and your inbox. Also kicks the scheduler. Prefer teamwork_await over polling this.',
     parameters: {},
     output: {
       schema: { type: 'object', additionalProperties: true, properties: {} },
@@ -738,7 +749,7 @@ export function registerTeamTaskTools(
   }))
 
   ctx.tools.register(defineTool({
-    name: 'team_task_finish',
+    name: 'teamwork_finish',
     description: 'Finish the task (lead only) after presenting the deliverable: interrupts members best-effort and closes the log. The full event history and every run stay archived on disk.',
     parameters: {
       status: { type: 'string', required: true, enum: ['completed', 'abandoned'] },

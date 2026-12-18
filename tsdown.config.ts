@@ -18,21 +18,22 @@ import { fileURLToPath } from 'node:url'
 import { transform } from 'lightningcss'
 import { defineConfig, type UserConfig } from 'tsdown'
 
-/** Platform seed entries the browser module table answers (external). */
+/**
+ * The DSH 0.3 shared client baseline (external). React and React DOM come
+ * from the `ui-react` immediately row; `ui-slots`, `ui-primitives`, and
+ * `ui-dockkit` are dynamic packages whose module ids the module table also
+ * answers. Anything outside this baseline is either inlined (wire/type
+ * layers) or a build error.
+ */
 const PLATFORM_MODULES = [
-  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis',
-  '@deepseek-ai/dsh-client-ui-slots',
-  '@deepseek-ai/dsh-client-web-react',
-  '@deepseek-ai/dsh-client-ui-primitives',
-  '@deepseek-ai/dsh-client-ui-attachment',
-  '@deepseek-ai/dsh-client-schema-form',
+  'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis', 'zod',
+  '@tanstack/react-virtual', '@deepseek-ai/dsh-client-store',
+  '@deepseek-ai/dsh-client-ui-slots', '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-dockkit',
 ]
 
-/** Runtime store engine: documented exemption, external at runtime. */
-const RUNTIME_STORE_EXEMPTION = '@deepseek-ai/dsh-client-runtime/client'
-
 /** Externals resolved from the loader module table. */
-const CLIENT_EXTERNALS: readonly string[] = [...PLATFORM_MODULES, RUNTIME_STORE_EXEMPTION]
+const CLIENT_EXTERNALS: readonly string[] = [...PLATFORM_MODULES]
 
 /** Wire/type layers a client bundle may inline (no shared runtime identity). */
 const INLINE_SAFE = /^@deepseek-ai\/dsh-(host-apiproxy|session|llm|tools|brand)(\/|$)/
@@ -57,6 +58,9 @@ const CSS_VIRTUAL_SUFFIX = '.mjs'
 const PLUGIN_ID: string = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
 ).name
+
+/** Repository root, used to keep emitted CSS-module ids free of checkout paths. */
+const REPO_ROOT = dirname(fileURLToPath(import.meta.url))
 
 const config: UserConfig = {
   name: `${PLUGIN_ID}/client`,
@@ -91,19 +95,21 @@ const config: UserConfig = {
     resolveId(source: string, importer: string | undefined) {
       if (!source.endsWith('.module.css')) return null
       const abs = importer !== undefined ? sourceAssetPath(source, importer) : source
-      return CSS_VIRTUAL_PREFIX + abs + CSS_VIRTUAL_SUFFIX
+      // Repo-relative virtual id: the module id is emitted in region comments
+      // and the sourcemap. An absolute id makes committed lib/client.js differ
+      // on every machine and leaks the maintainer's checkout path.
+      const relativeId = relative(REPO_ROOT, abs).split(sep).join('/')
+      return CSS_VIRTUAL_PREFIX + relativeId + CSS_VIRTUAL_SUFFIX
     },
     async load(virtualId: string) {
       if (!virtualId.startsWith(CSS_VIRTUAL_PREFIX)) return null
-      const fileId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+      const relativeId = virtualId.slice(CSS_VIRTUAL_PREFIX.length, -CSS_VIRTUAL_SUFFIX.length)
+      const fileId = resolvePath(REPO_ROOT, relativeId)
       this.addWatchFile(fileId)
       const source = readFileSync(fileId)
-      // Repo-relative filename: the css-module class hash must not embed the
-      // maintainer's absolute checkout path, or committed lib/client.js
-      // diffs on every machine (review P3-6).
-      const repoRoot = dirname(fileURLToPath(import.meta.url))
+      // The css-module class hash also uses the repo-relative filename.
       const { code, exports: cssExports } = transform({
-        filename: relative(repoRoot, fileId).split(sep).join('/'),
+        filename: relativeId,
         code: source,
         cssModules: { pattern: '[hash]_[local]' },
         minify: true,

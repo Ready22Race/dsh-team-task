@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "团队任务",
+    "description": "面向 DSH 的长周期多智能体任务：负责人规划带评审的 DAG，持久成员逐节点执行，常驻 reconciler 在失败和重启后继续推进。可在对话中用 /team-task 或 teamwork_* 工具开始。"
+  }
+}

@@ -6,7 +6,7 @@
  * Crash recovery is not a special path: a node stuck `running` whose member
  * is not actually running is settled by the reconciler through the same
  * pipeline the idle edge uses. Runtime-owned settlement (design.md A2) lives
- * here: a member that never calls `team_task_complete` still settles at its
+ * here: a member that never calls `teamwork_complete` still settles at its
  * idle edge, outcome `turn_ended`.
  * @module team-task/scheduler
  */

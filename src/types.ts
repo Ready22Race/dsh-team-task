@@ -7,6 +7,17 @@
  * @module team-task/types
  */
 
+import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+
+// DSH 0.2 removed the shared `plugin` message source; each producer owns a
+// kind. Team-task messages (settlement notices, member relays, kickoff
+// protocol) carry this one, so the transcript attributes them correctly.
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'team-task': ContextFormed & { kind: 'team-task' }
+  }
+}
+
 /** Node lifecycle statuses (design.md §3). */
 export type NodeStatus =
   | 'pending'
@@ -78,7 +89,7 @@ export interface PlanNode {
 export interface Member {
   name: string
   role: string
-  /** Optional role playbook name served by `team_task_playbook`. */
+  /** Optional role playbook name served by `teamwork_playbook`. */
   playbook?: string
   provider?: string
   model?: string
@@ -86,7 +97,7 @@ export interface Member {
   /**
    * Durable child session id. '' until the member is actually spawned —
    * members spawn LAZILY at their first dispatch (no upfront welcome turn,
-   * no freelancing window), not at `team_task_add_member`.
+   * no freelancing window), not at `teamwork_add_member`.
    */
   sessionId: string
   addedAt: number

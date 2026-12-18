@@ -1,39 +1,62 @@
-/** Browser plugin: the team-task board floater and conversation card. */
+/**
+ * Browser plugin for team-task. Two surfaces share one polled store:
+ *
+ * - `conversation.chat.node` (key `team-task`): the durable task card folded
+ *   from `teamwork_create` tool records;
+ * - `shell.overlay` (id `team-task`): the board floater, now a real host slot
+ *   entry instead of a body portal, so it inherits the host's frame, theme,
+ *   window-drag regions, and lifecycle.
+ *
+ * All visible copy goes through the host locale service.
+ */
 
-import type { ClientContext, SessionId } from '@deepseek-ai/dsh-client-runtime/client'
-import { createRoot } from 'react-dom/client'
-// Module-loading import: the card registers into the conversation chat-node
-// slot, whose keyed renderer map lives in the ui-conversation contract.
+import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+// Declaration merges: ctx.uiConversation, ctx.slots, ctx.locale, ctx.uiWorkspace.
+import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { teamTaskCardDefinition } from './card-definition.ts'
+import { en, NS, zh } from './locale.ts'
 import { Panel } from './Panel.tsx'
+import { createTaskBoardStore } from './store.ts'
 import { TeamTaskCard } from './TeamTaskCard.tsx'
 
-/** Required services: conversation nodes, slots, and sessions navigation. */
-export const inject = ['conversationEvents', 'slots', 'sessions']
+/** Services this browser plugin needs before activation. */
+export const inject = ['slots', 'uiConversation', 'locale', 'uiWorkspace']
 
 /**
- * Mount the board through a body portal (the web shell has no top-right
- * slot) and register the in-conversation task card; the card's board button
- * re-activates the floater via a window event.
+ * Mount both surfaces. The store starts polling only while one of them is
+ * subscribed and pauses while the tab is hidden.
  */
 export function apply(ctx: ClientContext): void {
-  const host = document.createElement('div')
-  host.dataset.teamTaskHost = ''
-  document.body.appendChild(host)
-  const root = createRoot(host)
-  root.render(<Panel
-    sessionsList={ctx.sessions.list}
-    openSession={(id: SessionId) => { ctx.sessions.open(id) }}
-  />)
-  ctx.effect(() => () => {
-    root.unmount()
-    host.remove()
-  }, 'team-task: board floater')
+  ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'team-task: dictionaries')
+  const store = createTaskBoardStore()
+  ctx.effect(() => () => store.dispose(), 'team-task: board store')
 
-  ctx.conversationEvents.register(teamTaskCardDefinition)
+  // Durable in-conversation anchor. The definition folds first-party tool
+  // records, so historical sessions render the card without extra data.
+  ctx.uiConversation.events.register(teamTaskCardDefinition)
+
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node',
     key: 'team-task',
+    locale: NS,
+    inject: () => ({ store }),
   }, TeamTaskCard))
+
+  // The board floater lives in the host's frame-wide overlay layer. The
+  // layer itself is click-through; the panel's own host opts back in.
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'team-task',
+    order: 20,
+    locale: NS,
+    inject: () => ({
+      store,
+      openSession: (id: SessionId) => { ctx.uiWorkspace.openSession(id) },
+    }),
+  }, Panel))
 }

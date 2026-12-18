@@ -1,11 +1,11 @@
 /**
  * team-task conversation card definition: folds the durable first-party
- * `tool/call` + `tool/result` records of `team_task_create` into one keyed
+ * `tool/call` + `tool/result` records of `teamwork_create` into one keyed
  * chat node, so the card survives restarts and renders in historical
  * sessions without any out-of-repo event type.
  * @module team-task/client/card-definition
  */
-import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-runtime/client';
+import type { ConversationNodeDefinition } from '@deepseek-ai/dsh-client-ui-conversation/client';
 /** Final keyed Chat payload for the task card. */
 export interface TeamTaskCardData {
     readonly taskId: string;
@@ -14,11 +14,18 @@ export interface TeamTaskCardData {
     readonly goal: string;
     readonly seededNodes: number;
 }
-declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
+declare module '@deepseek-ai/dsh-client-ui-chat/client' {
     interface ChatNodeDataMap {
         /** Long-horizon team-task summary card anchoring the conversation. */
         'team-task': TeamTaskCardData;
     }
+}
+/** Presentation metadata attached by the `teamwork_create` tool result. */
+export interface TeamTaskCreateMeta {
+    readonly taskId: string;
+    readonly name: string;
+    readonly goal: string;
+    readonly seededNodes: number;
 }
 /** Folded create-call record (the node's business state). */
 export interface TeamTaskNodeState {
