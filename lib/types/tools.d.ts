@@ -1,5 +1,5 @@
 /**
- * The `team_task_*` model-facing tools.
+ * The `teamwork_*` model-facing tools.
  *
  * Thin doors over the event log: each tool resolves the caller's identity
  * (lead = the session that created the task; member = a spawned child),
@@ -16,5 +16,5 @@ export interface ToolsConfig {
     memberMaxDepth?: number;
     maxMembers: number;
 }
-/** Register every `team_task_*` tool. */
+/** Register every `teamwork_*` tool. */
 export declare function registerTeamTaskTools(ctx: Context, config: ToolsConfig, scheduler: TaskScheduler): void;

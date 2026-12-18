@@ -1,50 +1,48 @@
 /**
  * team-task conversation card: the durable in-conversation anchor for one
  * task — name, goal, live node/member counts, and a button that (re)opens
- * the board floater. Folds from the first-party `team_task_create` tool
- * records; live counts poll the same projection route as the board.
+ * the board floater. Folds from the first-party `teamwork_create` tool
+ * records; live counts come from the shared polled store the board also
+ * renders, so both surfaces agree and there is only one poller.
  * @module team-task/client/card
  */
 
-import { useEffect, useState } from 'react'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { progressOf, resolveTask, type BoardTask } from './board-model.ts'
+import { useSyncExternalStore } from 'react'
+import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { progressOf, resolveTask } from './board-model.ts'
 import type { TeamTaskCardData } from './card-definition.ts'
 import { TeamMark } from './TeamMark.tsx'
 import { OPEN_BOARD_EVENT } from './Panel.tsx'
+import type { TaskBoardStore } from './store.ts'
 import css from './TeamTaskCard.module.css'
 
-/** Complete keyed Chat renderer props. */
-export type TeamTaskCardProps = PropsRuntime<'conversation.chat.node', 'team-task'>
+/** Complete keyed Chat renderer props plus the plugin's shared store. */
+export type TeamTaskCardProps =
+  PropsRuntime<'conversation.chat.node', 'team-task'>
+  & PropsLocale<'team.task'>
+  & PropsRenderFactories
+  & { store: TaskBoardStore }
 
 /** Render one durable task as a compact conversation card. */
-export function TeamTaskCard({ node }: TeamTaskCardProps) {
+export function TeamTaskCard({ node, store, t: tt }: TeamTaskCardProps) {
   const data = node.data as TeamTaskCardData
-  const [live, setLive] = useState<BoardTask | undefined>()
-
-  useEffect(() => {
-    let cancelled = false
-    const tick = async (): Promise<void> => {
-      try {
-        const response = await fetch('/plugins/team-task/state', { cache: 'no-store' })
-        if (!response.ok) return
-        const body = (await response.json()) as { tasks?: BoardTask[] }
-        const found = Array.isArray(body.tasks)
-          ? resolveTask(body.tasks, data.taskId)
-          : undefined
-        if (!cancelled) setLive(found)
-      } catch {
-        // Host restarting; retry next poll.
-      }
-    }
-    void tick()
-    const timer = setInterval(() => { void tick() }, 2500)
-    return () => { cancelled = true; clearInterval(timer) }
-  }, [data.taskId])
-
+  const tasks = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  const live = resolveTask(tasks, data.taskId)
   const progress = live === undefined ? undefined : progressOf(live.state)
   const members = live?.state.members.filter(m => m.retired !== true).length
+  const review = live?.state.nodes.filter(n => n.status === 'awaiting_review').length ?? 0
   const finished = live?.state.finishStatus
+
+  const meta = finished !== undefined
+    ? `${tt('finished')}: ${finished}`
+    : progress === undefined
+      ? tt('nodesPlanned', { n: data.seededNodes })
+      : [
+          tt('stageApproved', { done: progress.done, total: progress.total }),
+          tt('membersCount', { n: members ?? 0 }),
+          ...review > 0 ? [tt('needsReview', { count: review })] : [],
+        ].join(' · ')
+
   return (
     <section className={css.root} data-team-task-card data-task-id={data.taskId}>
       <header className={css.head}>
@@ -54,26 +52,20 @@ export function TeamTaskCard({ node }: TeamTaskCardProps) {
       </header>
       {(live?.state.goal ?? data.goal) !== '' && <p className={css.goal}>{live?.state.goal ?? data.goal}</p>}
       <footer className={css.foot}>
-        <span className={css.meta}>
-          {finished !== undefined
-            ? `finished: ${finished}`
-            : progress === undefined
-              ? `${data.seededNodes} nodes planned`
-              : `${progress.done}/${progress.total} approved · ${members ?? 0} members`}
-        </span>
+        <span className={css.meta}>{meta}</span>
         <button
           type="button"
           className={css.boardButton}
           onClick={() => {
             // Carry the task id: a session may hold several tasks over time,
             // and this card means THIS one (the panel otherwise shows the
-            // newest unfinished task and the click looks broken).
+            // newest active task and the click looks broken).
             window.dispatchEvent(new CustomEvent(OPEN_BOARD_EVENT, {
               detail: { taskId: live?.state.id ?? data.taskId },
             }))
           }}
         >
-          看板 board
+          {tt('openBoard')}
         </button>
       </footer>
     </section>

@@ -19,7 +19,7 @@ export interface Config {
     stateDir?: string;
     /** `ctx.subagents` provider for members (default `spawn`). */
     memberProvider?: string;
-    /** Member delegation depth cap (default `1`; `0` forbids delegation). */
+    /** Absolute member depth cap (default `1`; `0` forbids members entirely). */
     memberMaxDepth?: number;
     /** Member cap per task (default `8`). */
     maxMembers?: number;

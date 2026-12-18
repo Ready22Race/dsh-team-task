@@ -6,6 +6,14 @@
  * either an event on that log or a pure projection of it (design.md A1).
  * @module team-task/types
  */
+import type { ContextFormed } from '@deepseek-ai/dsh-llm';
+declare module '@deepseek-ai/dsh-llm' {
+    interface MessageSourceMap {
+        'team-task': ContextFormed & {
+            kind: 'team-task';
+        };
+    }
+}
 /** Node lifecycle statuses (design.md §3). */
 export type NodeStatus = 'pending' | 'dispatched' | 'running' | 'awaiting_review' | 'approved' | 'cancelled';
 /** Statuses that unblock nothing and accept no further runs. */
@@ -66,7 +74,7 @@ export interface PlanNode {
 export interface Member {
     name: string;
     role: string;
-    /** Optional role playbook name served by `team_task_playbook`. */
+    /** Optional role playbook name served by `teamwork_playbook`. */
     playbook?: string;
     provider?: string;
     model?: string;
@@ -74,7 +82,7 @@ export interface Member {
     /**
      * Durable child session id. '' until the member is actually spawned —
      * members spawn LAZILY at their first dispatch (no upfront welcome turn,
-     * no freelancing window), not at `team_task_add_member`.
+     * no freelancing window), not at `teamwork_add_member`.
      */
     sessionId: string;
     addedAt: number;

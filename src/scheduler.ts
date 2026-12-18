@@ -6,7 +6,7 @@
  * Crash recovery is not a special path: a node stuck `running` whose member
  * is not actually running is settled by the reconciler through the same
  * pipeline the idle edge uses. Runtime-owned settlement (design.md A2) lives
- * here: a member that never calls `team_task_complete` still settles at its
+ * here: a member that never calls `teamwork_complete` still settles at its
  * idle edge, outcome `turn_ended`.
  * @module team-task/scheduler
  */
@@ -107,7 +107,8 @@ export function installScheduler(ctx: Context, config: SchedulerConfig): TaskSch
     const pending = undeliveredTo(state, LEAD_KEY)
     if (pending.length === 0) return
     for (const message of pending) {
-      if (!steerLead(lead, message.from, message.content)) break
+      const form = message.from === 'runtime' ? 'notice' as const : 'relay' as const
+      if (!steerLead(lead, message.from, message.content, form)) break
       await mutateTask(stateRoot, state.id, () => [{ type: 'message_delivered', id: message.id }])
     }
   }
@@ -124,10 +125,26 @@ export function installScheduler(ctx: Context, config: SchedulerConfig): TaskSch
       const lead = liveLead(ctx, state.leadSessionId, suppliedLead)
 
       // Reconciler half of settlement (design.md A5): a node "running" whose
-      // member is not actually running lost its turn (interrupt, crash,
-      // restart). Settle it through the normal pipeline.
+      // executor is not actually running lost its turn (interrupt, crash,
+      // restart). Settle it through the normal pipeline. Lead-executed nodes
+      // have no member record, so they are checked against the lead's live
+      // status (or absence) instead.
       for (const node of state.nodes) {
         if (node.status !== 'running') continue
+        if (node.assignee === LEAD_KEY) {
+          if (lead !== undefined && lead.status === 'running') continue
+          try {
+            const result = await mutateTask(stateRoot, taskId, (fresh) => {
+              const current = fresh.nodes.find(n => n.key === node.key)
+              if (current === undefined || current.status !== 'running' || current.fence !== node.fence) {
+                return { error: 'raced; skip' }
+              }
+              return settleEvents(fresh, current, 'reconciler', 'lead was not running this node')
+            })
+            state = result.state
+          } catch { /* raced with the idle-edge observer */ }
+          continue
+        }
         const member = state.members.find(m => m.name === node.assignee)
         if (member === undefined) continue
         if (memberActivity(ctx, member.sessionId) === 'running') continue
@@ -165,6 +182,7 @@ export function installScheduler(ctx: Context, config: SchedulerConfig): TaskSch
               ctx, config.memberRuntime, lead, state!,
               { name: member.name, role: member.role, ...member.playbook === undefined ? {} : { playbook: member.playbook }, ...member.provider === undefined ? {} : { provider: member.provider }, ...member.model === undefined ? {} : { model: member.model }, ...member.effort === undefined ? {} : { effort: member.effort } },
               config.stateDir,
+              workspace,
               assignmentPrompt(node, state!, config.stateDir),
               new AbortController().signal,
             )
@@ -281,6 +299,22 @@ export function installScheduler(ctx: Context, config: SchedulerConfig): TaskSch
       if (identity.kind === 'member') {
         const open = openNodeOf(state, identity.member.name)
         if (open !== undefined && open.status === 'running') {
+          try {
+            await mutateTask(stateRoot, taskId, (fresh) => {
+              const current = fresh.nodes.find(n => n.key === open.key)
+              if (current === undefined || current.status !== 'running' || current.fence !== open.fence) {
+                return { error: 'raced; skip' }
+              }
+              return settleEvents(fresh, current, 'idle-edge')
+            })
+          } catch { /* raced with reconciler */ }
+        }
+      } else {
+        // Lead-executed (inline) runs settle at the lead's idle edge too
+        // (design.md A2): a lead that never calls teamwork_complete is not a
+        // permanent 'running' node. settleEvents still waits for review when
+        // the completion was not claimed.
+        for (const open of state.nodes.filter(n => n.assignee === LEAD_KEY && n.status === 'running')) {
           try {
             await mutateTask(stateRoot, taskId, (fresh) => {
               const current = fresh.nodes.find(n => n.key === open.key)

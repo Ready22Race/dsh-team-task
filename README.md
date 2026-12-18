@@ -23,14 +23,14 @@ ways. team-task's answers, in one table:
 | An early hallucination poisons downstream work | **Review gate**: only lead `approve` unlocks dependents; `rework` sends feedback back to the *same node*, attempts are first-class history |
 | A reassigned worker writes a late result | **Fence tokens** on an append-only event log; stale fences are rejected at the log, not by etiquette |
 | Crashed process, lost wake-ups, stranded messages | The event log is the only truth; delivery is the scheduler's job and is retried at every kick |
-| Protocol prompt tax in every request | **Progressive playbooks**: ~8-line resident trigger; lead/member protocols load on demand via `team_task_playbook` |
+| Protocol prompt tax in every request | **Progressive playbooks**: ~8-line resident trigger; lead/member protocols load on demand via `teamwork_playbook` |
 
 Full rationale, axioms, state machine, and the event-log-native board design:
 [docs/design.md](docs/design.md).
 
 ## Quick start
 
-Prerequisites: Node `^22.19 || >=24` (Node 23 fails to boot dsh).
+Prerequisites: **Node `>=24.9`** (DSH 0.2 dropped Node 22) and **DSH `>=0.2.2-rc.5`**. The package declares `engines.dsh`, so the plugin manager refuses incompatible runtimes before activation.
 
 **1. Install dsh** (skip if you have it):
 
@@ -69,8 +69,8 @@ dsh web
 **5. First run** — open http://127.0.0.1:3080, set a model key
 (Settings → Models) and pick a workspace, then send:
 
-> 用 team-task 跑一个长任务：先加载 lead playbook，规划一张带依赖和
-> 预指派（assignee）的节点图，逐节点评审，最后合并交付。
+> /team-task 对比三款竞品，输出带引用的分析报告：先加载 lead playbook，
+> 规划一张带依赖和预指派（assignee）的节点图，逐节点评审，最后合并交付。
 
 You should see: a task card in the conversation, the board floater on the
 right (segments / filters / node cards / inspector), and
@@ -78,21 +78,28 @@ right (segments / filters / node cards / inspector), and
 auto-flow when their dependencies approve; everything else waits for your
 explicit dispatch or review.
 
+> **Tool prefix changed in 0.2.** DSH 0.2 now ships its own Agent Teams tools
+> named `team_task_create`, `team_task_list`, `team_task_get`, and
+> `team_task_update`. team-task keeps the `team-task` plugin name and the
+> `/team-task` command, but its model-facing tools are now `teamwork_*` so
+> both capabilities can be installed without a registration collision. Update
+> any saved prompts or custom playbooks that named the old prefix.
+
 ## Tools
 
 | Tool | Who | What |
 |---|---|---|
-| `team_task_playbook` | anyone | Load the lead / member / recovery protocol on demand |
-| `team_task_create` | lead | Create the task (+ optional initial plan DAG) |
-| `team_task_add_member` | lead | Spawn a durable member with a **role profile** (provider/model/effort/playbook; omitted fields inherit the lead's route) |
-| `team_task_plan` | lead | Add / update / cancel plan nodes |
-| `team_task_dispatch` | lead | Dispatch a node (fence++), to a member, the shared pool, or the lead itself |
-| `team_task_await` | lead | Block until review work exists or all nodes settle — instead of polling |
-| `team_task_complete` | assignee | Claim completion with the current fence + a self-contained output |
-| `team_task_review` | lead | `approve` (unlocks dependents) or `rework` (feedback required, carried into the next attempt) |
-| `team_task_send` | anyone | Durable message to lead or teammate; scheduler delivers |
-| `team_task_status` | anyone | Snapshot: nodes, runs, fences, member activity, attention list, your inbox |
-| `team_task_finish` | lead | Close and archive (full event history and every run retained) |
+| `teamwork_playbook` | anyone | Load the lead / member / recovery protocol on demand |
+| `teamwork_create` | lead | Create the task (+ optional initial plan DAG) |
+| `teamwork_add_member` | lead | Register a durable member **role profile** (provider/model/effort/playbook; omitted fields inherit the lead's route). The member joins the lead's Agent Preset; its role persona is delivered in the first assignment prompt |
+| `teamwork_plan` | lead | Add / update / cancel plan nodes |
+| `teamwork_dispatch` | lead | Dispatch a node (fence++), to a named member or to the lead itself |
+| `teamwork_await` | lead | Block until review work exists or all nodes settle — instead of polling |
+| `teamwork_complete` | assignee | Claim completion with the current fence + a self-contained output |
+| `teamwork_review` | lead | `approve` (unlocks dependents) or `rework` (feedback required, carried into the next attempt) |
+| `teamwork_send` | anyone | Durable message to lead or teammate; scheduler delivers |
+| `teamwork_status` | anyone | Snapshot: nodes, runs, fences, member activity, attention list, your inbox |
+| `teamwork_finish` | lead | Close and archive (full event history and every run retained) |
 
 ## Storage
 
@@ -113,6 +120,48 @@ situation at time T" is a replay of the log prefix. `snapshot.json` and
 `inbox/` are write-through **derived views** for humans — safe to read,
 never written by hand, and never read back by the code.
 
+## Board UI
+
+![Team task board preview](docs/board-preview.png)
+
+The board is a real host UI extension: the conversation card registers into
+`conversation.chat.node`, and the floater registers into `shell.overlay`
+(no body portal, no hand-rolled DOM). Both surfaces render one shared polled
+store, so they always agree and there is only one timer.
+
+- Shows every task the host workspace registry can see; the newest active
+  task is selected by default, and a task switcher appears when there are
+  several. The **↗** button opens the lead session; the inspector can open a
+  member session.
+- Review callout above the list jumps to nodes awaiting review; filters are
+  `All` / `Active` / `Issues`; Escape closes the inspector.
+- The inspector keeps run history, rework feedback, and full output, and adds
+  a copy-output action.
+- Board, card, and plugin display metadata are localized (English +
+  Simplified Chinese) through the host locale service, following the host
+  language live.
+- The host routes cache each task projection by the log file's stat
+  signature, so polling many long tasks does not replay every log on every
+  request.
+
+## Using it alongside DSH Agent Teams
+
+DSH 0.2's built-in Agent Teams is a separate short-lived coordination
+surface (Team mode, `team_task_*` tools, per-Session selection). team-task
+targets a different niche: a reviewed DAG, durable members, fence-guarded
+event log, resident reconciliation, and crash recovery. Both can be
+installed; the resident trigger explains when team-task is the better fit.
+Avoid asking a single turn to run both protocols at once.
+
+## Other agent runtimes
+
+Can DSH wake an agent in another runtime (Claude Code, Codex, an ACP agent,
+another DSH process)? Yes for one-shot delegation through the official
+external subagent providers; none of them is a durable, continuable member
+yet. The full mechanism inventory, third-party plugin survey, and team-task
+integration options (including the no-change stopgap) are in
+[docs/research-other-runtimes.md](docs/research-other-runtimes.md).
+
 ## Configuration
 
 ```yaml
@@ -120,15 +169,32 @@ never written by hand, and never read back by the code.
   config:
     stateDir: .team-task
     memberProvider: spawn      # subagent runtime backend, not an LLM provider
-    memberMaxDepth: 1
+    memberMaxDepth: 1          # absolute member depth cap; 0 forbids members
     maxMembers: 8
     reconcileIntervalMs: 30000
+    promptSectionOrder: 118    # resident trigger position in the system prompt
 ```
+
+## Upgrading from 0.1
+
+- Requires DSH `>=0.2.2-rc.5` and Node `>=24.9`; the plugin manager checks
+  `engines.dsh` before activation.
+- Model-facing tools are now `teamwork_*` (the old `team_task_*` prefix is
+  owned by DSH's built-in Agent Teams in 0.2). Saved prompts, skills, and
+  custom playbooks must use the new names.
+- Members are created through the managed subagent activation API. They join
+  the lead's current Agent Preset, so a custom preset used by the lead also
+  defines the tools available to its members; role personas are delivered in
+  the first assignment prompt, and lead-only tools are hidden per member.
+- The browser board no longer uses a body portal or `conversationEvents`; it
+  registers host slots and follows the host locale. No data migration is
+  needed: the event log format and `.team-task/` layout are unchanged.
 
 ## Development
 
 ```sh
 pnpm install
+pnpm typecheck
 pnpm build
 pnpm verify   # offline: fences, review gate, rework, settlement, replay determinism
 ```
@@ -154,18 +220,22 @@ gh release create vX.Y.Z --title "dsh-team-task X.Y.Z" --generate-notes
 
 ## Status & roadmap
 
-- **M1 (this release)** — host plugin end-to-end: tools, event log, fences,
-  scheduler + reconciler, runtime settlement, review/rework, playbooks, board
-  data routes (`/plugins/team-task/state`, `/plugins/team-task/log`).
-- **M2** — the event-log-native board UI (kanban lanes + DAG overlay +
-  attention strip + per-node run timeline + replay slider; design.md §6).
-- **M3** — consumption-acked delivery and parentless member wake (needs
-  upstream seams; tracked in design.md §7), npm publish, per-run cost
-  accounting.
+- **0.1** — host plugin end-to-end: tools, event log, fences, scheduler +
+  reconciler, runtime settlement, review/rework, playbooks, board data routes.
+- **0.2 (this release)** — DSH 0.2.2 support: managed subagent activations,
+  per-agent member tool restrictions, native host slots, one shared board
+  store, host-side projection cache, localized board/card, plugin display
+  metadata, and the collision-free `teamwork_*` tool prefix. The board and
+  card are now delivered as real host UI slots.
+- **Next** — kanban lanes / DAG overlay / replay slider (design.md §6);
+  one-shot external-runtime members (research doc Option A); consumption-acked
+  delivery and parentless member wake (tracked in design.md §7).
 
-Known limits (v0.1): member wake-ups still require the live lead Agent (an
-upstream `followup` constraint — the reconciler resumes work when the lead
-returns); `message_delivered` marks inbox acceptance, not turn consumption.
+Known limits (0.2): member wake-ups still require the live lead Agent because
+`ctx.subagents.sendMessage` takes the live tree root as sender — the
+reconciler resumes work when the lead returns; `message_delivered` marks
+inbox acceptance, not turn consumption; external runtimes (Claude Code, Codex,
+ACP, DSH SDK) are one-shot delegations and cannot be durable members yet.
 
 ## 中文速览
 
@@ -186,7 +256,16 @@ DAG**，durable member 执行节点，常驻 reconciler 保证崩溃/重启后�
    反馈，原节点重派、attempt 历史完整保留；机械节点可声明 `auto_approve`
    走快速档。
 6. **渐进式 playbook** —— 常驻 prompt 只有 ~8 行触发器，完整协议按角色
-   （lead / member / recovery）用 `team_task_playbook` 按需加载。
+   （lead / member / recovery）用 `teamwork_playbook` 按需加载。
+
+0.2 适配说明：DSH 0.2 自带 Agent Teams，其工具名为 `team_task_*`；本插件
+改用 `teamwork_*` 前缀以避免注册冲突，插件名与 `/team-task` 命令保持不变。
+成员通过 `ctx.subagents.startActivation` 创建并接入 lead 当前的 Agent
+Preset，角色 persona 注入首次任务提示词，lead-only 工具在成员 Agent 上下文
+中被 `tools.restrict()` 隐藏。看板与卡片改为宿主真实 slot（`shell.overlay`
+与 `conversation.chat.node`），共享同一个轮询 store，界面中英文随宿主语言
+切换。其他 runtime 的一次性委派能力与接入方案见
+[docs/research-other-runtimes.md](docs/research-other-runtimes.md)。
 
 ## License
 

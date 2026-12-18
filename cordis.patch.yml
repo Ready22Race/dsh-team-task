@@ -1,7 +1,7 @@
 # team-task bundle patch: mounts the plugin row into the host composition of
-# a dsh profile. The plugin registers the `team_task_*` tools, a tiny
+# a dsh profile. The plugin registers the `teamwork_*` tools, a tiny
 # system-prompt trigger (the full protocol loads on demand through
-# `team_task_playbook`), the idle-edge/reconciler scheduler, and the board
+# `teamwork_playbook`), the idle-edge/reconciler scheduler, and the board
 # data routes.
 #
 # Install: `dsh plugin --profile <name> add <this package>` (npm or a local

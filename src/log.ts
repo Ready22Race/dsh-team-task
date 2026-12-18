@@ -71,7 +71,7 @@ function taskDir(stateRoot: string, taskId: string): string {
  * legacy v1 flat `<stateRoot>/<id>` (pre-redesign tasks keep working).
  * Missing tasks resolve to the v2 location (creation target).
  */
-async function resolveTaskDir(stateRoot: string, taskId: string): Promise<string> {
+export async function resolveTaskDir(stateRoot: string, taskId: string): Promise<string> {
   const v2 = taskDir(stateRoot, taskId)
   try {
     await readFile(join(v2, 'log.jsonl'), 'utf8')

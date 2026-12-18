@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Team task",
+    "description": "Long-horizon multi-agent tasks in DSH: a lead plans a reviewed DAG, durable members execute nodes, and a resident reconciler keeps work moving across failures and restarts. Start from the conversation with /team-task or the teamwork_* tools."
+  }
+}

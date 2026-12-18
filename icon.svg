@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Team task">
+  <defs>
+    <linearGradient id="tt-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8a82ff"/>
+      <stop offset="1" stop-color="#5d54e8"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#tt-bg)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.75">
+    <path d="M32 24v12"/>
+    <path d="M32 36 18 43"/>
+    <path d="M32 36l14 7"/>
+  </g>
+  <circle cx="32" cy="18" r="7" fill="#ffffff"/>
+  <g fill="#ffffff" fill-opacity="0.95">
+    <circle cx="15" cy="46" r="6"/>
+    <circle cx="32" cy="40" r="6"/>
+    <circle cx="49" cy="46" r="6"/>
+  </g>
+  <g fill="#5d54e8">
+    <circle cx="15" cy="46" r="2.4"/>
+    <circle cx="32" cy="40" r="2.4"/>
+    <circle cx="49" cy="46" r="2.4"/>
+  </g>
+</svg>
